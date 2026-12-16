@@ -1,0 +1,25 @@
+# Rust / Anchor / Solana
+target/
+test-ledger/
+.anchor/
+**/*.rs.bk
+*.so
+
+# Node / Bun / Vite
+node_modules/
+dist/
+.vite/
+.turbo/
+*.log
+
+# Env & Local Secrets / Keypairs (NEVER commit any keypair!)
+.env
+.env.local
+.env.*.local
+*.keypair.json
+*-keypair.json
+
+# OS / Editor
+.DS_Store
+.idea/
+.vscode/

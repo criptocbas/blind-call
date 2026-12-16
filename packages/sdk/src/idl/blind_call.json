@@ -1,0 +1,2396 @@
+{
+  "address": "3P9KAHk8wpwxy6sRS6HGH8WAmVpSFaHZNLCb3S5izb8h",
+  "metadata": {
+    "name": "blind_call",
+    "version": "0.1.0",
+    "spec": "0.1.0",
+    "description": "BLIND CALL — 30-Second Leveraged Hold'em on Solana (MagicBlock PER TEE + Pyth Lazer)"
+  },
+  "instructions": [
+    {
+      "name": "cancel_table",
+      "discriminator": [
+        242,
+        161,
+        251,
+        74,
+        29,
+        143,
+        155,
+        203
+      ],
+      "accounts": [
+        {
+          "name": "authority_a",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "table",
+          "writable": true
+        },
+        {
+          "name": "vault_auth",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  118,
+                  97,
+                  117,
+                  108,
+                  116,
+                  95,
+                  97,
+                  117,
+                  116,
+                  104
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "table"
+              }
+            ]
+          }
+        },
+        {
+          "name": "table_vault",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  118,
+                  97,
+                  117,
+                  108,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "table"
+              }
+            ]
+          }
+        },
+        {
+          "name": "authority_a_ata",
+          "writable": true
+        },
+        {
+          "name": "token_program",
+          "address": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "claim_payout",
+      "discriminator": [
+        127,
+        240,
+        132,
+        62,
+        227,
+        198,
+        146,
+        133
+      ],
+      "accounts": [
+        {
+          "name": "table",
+          "writable": true
+        },
+        {
+          "name": "vault_auth",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  118,
+                  97,
+                  117,
+                  108,
+                  116,
+                  95,
+                  97,
+                  117,
+                  116,
+                  104
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "table"
+              }
+            ]
+          }
+        },
+        {
+          "name": "table_vault",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  118,
+                  97,
+                  117,
+                  108,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "table"
+              }
+            ]
+          }
+        },
+        {
+          "name": "authority_a_ata",
+          "writable": true
+        },
+        {
+          "name": "authority_b_ata",
+          "writable": true
+        },
+        {
+          "name": "token_program",
+          "address": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "create_table",
+      "discriminator": [
+        214,
+        142,
+        131,
+        250,
+        242,
+        83,
+        135,
+        185
+      ],
+      "accounts": [
+        {
+          "name": "authority_a",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "mint"
+        },
+        {
+          "name": "authority_a_ata",
+          "writable": true
+        },
+        {
+          "name": "table",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  116,
+                  97,
+                  98,
+                  108,
+                  101
+                ]
+              },
+              {
+                "kind": "arg",
+                "path": "table_id"
+              }
+            ]
+          }
+        },
+        {
+          "name": "vault_auth",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  118,
+                  97,
+                  117,
+                  108,
+                  116,
+                  95,
+                  97,
+                  117,
+                  116,
+                  104
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "table"
+              }
+            ]
+          }
+        },
+        {
+          "name": "table_vault",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  118,
+                  97,
+                  117,
+                  108,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "table"
+              }
+            ]
+          }
+        },
+        {
+          "name": "seat_secret_a",
+          "writable": true
+        },
+        {
+          "name": "scan_intel_a",
+          "writable": true
+        },
+        {
+          "name": "price_feed",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  114,
+                  105,
+                  99,
+                  101,
+                  95,
+                  102,
+                  101,
+                  101,
+                  100
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "table"
+              }
+            ]
+          }
+        },
+        {
+          "name": "token_program",
+          "address": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "table_id",
+          "type": "u64"
+        },
+        {
+          "name": "approved_signer_a",
+          "type": "pubkey"
+        },
+        {
+          "name": "deposit",
+          "type": "u64"
+        },
+        {
+          "name": "ante",
+          "type": "u64"
+        },
+        {
+          "name": "scan_fee",
+          "type": "u64"
+        },
+        {
+          "name": "is_turbo_replay",
+          "type": "bool"
+        },
+        {
+          "name": "is_bot_table",
+          "type": "bool"
+        },
+        {
+          "name": "initial_price_e8",
+          "type": "i64"
+        }
+      ]
+    },
+    {
+      "name": "delegate_pda",
+      "discriminator": [
+        248,
+        217,
+        193,
+        46,
+        124,
+        191,
+        64,
+        135
+      ],
+      "accounts": [
+        {
+          "name": "payer",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "buffer_pda",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  98,
+                  117,
+                  102,
+                  102,
+                  101,
+                  114
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "pda"
+              }
+            ],
+            "program": {
+              "kind": "const",
+              "value": [
+                35,
+                99,
+                141,
+                34,
+                188,
+                240,
+                96,
+                241,
+                30,
+                81,
+                53,
+                130,
+                27,
+                185,
+                213,
+                54,
+                105,
+                65,
+                254,
+                245,
+                26,
+                230,
+                228,
+                212,
+                190,
+                159,
+                37,
+                58,
+                23,
+                233,
+                102,
+                190
+              ]
+            }
+          }
+        },
+        {
+          "name": "delegation_record_pda",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  100,
+                  101,
+                  108,
+                  101,
+                  103,
+                  97,
+                  116,
+                  105,
+                  111,
+                  110
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "pda"
+              }
+            ],
+            "program": {
+              "kind": "account",
+              "path": "delegation_program"
+            }
+          }
+        },
+        {
+          "name": "delegation_metadata_pda",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  100,
+                  101,
+                  108,
+                  101,
+                  103,
+                  97,
+                  116,
+                  105,
+                  111,
+                  110,
+                  45,
+                  109,
+                  101,
+                  116,
+                  97,
+                  100,
+                  97,
+                  116,
+                  97
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "pda"
+              }
+            ],
+            "program": {
+              "kind": "account",
+              "path": "delegation_program"
+            }
+          }
+        },
+        {
+          "name": "pda",
+          "writable": true
+        },
+        {
+          "name": "owner_program",
+          "address": "3P9KAHk8wpwxy6sRS6HGH8WAmVpSFaHZNLCb3S5izb8h"
+        },
+        {
+          "name": "delegation_program",
+          "address": "DELeGGvXpWV2fqJUhqcF5ZSYMS4JTLjteaAMARRSaeSh"
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "kind",
+          "type": {
+            "defined": {
+              "name": "DelegateKind"
+            }
+          }
+        },
+        {
+          "name": "table_id",
+          "type": "u64"
+        },
+        {
+          "name": "table_key",
+          "type": "pubkey"
+        },
+        {
+          "name": "validator",
+          "type": {
+            "option": "pubkey"
+          }
+        }
+      ]
+    },
+    {
+      "name": "finalize_undelegate",
+      "discriminator": [
+        207,
+        137,
+        78,
+        165,
+        131,
+        136,
+        142,
+        250
+      ],
+      "accounts": [
+        {
+          "name": "payer",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "table",
+          "writable": true
+        },
+        {
+          "name": "seat_secret_a",
+          "writable": true
+        },
+        {
+          "name": "seat_secret_b",
+          "writable": true
+        },
+        {
+          "name": "scan_intel_a",
+          "writable": true
+        },
+        {
+          "name": "scan_intel_b",
+          "writable": true
+        },
+        {
+          "name": "price_feed",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  114,
+                  105,
+                  99,
+                  101,
+                  95,
+                  102,
+                  101,
+                  101,
+                  100
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "table"
+              }
+            ]
+          }
+        },
+        {
+          "name": "magic_context",
+          "writable": true
+        },
+        {
+          "name": "magic_program"
+        },
+        {
+          "name": "table_vault"
+        },
+        {
+          "name": "vault_auth"
+        },
+        {
+          "name": "authority_a_ata"
+        },
+        {
+          "name": "authority_b_ata"
+        },
+        {
+          "name": "ephemeral_vault",
+          "writable": true,
+          "optional": true
+        },
+        {
+          "name": "permission_program",
+          "optional": true
+        },
+        {
+          "name": "seat_perm_a",
+          "writable": true,
+          "optional": true
+        },
+        {
+          "name": "seat_perm_b",
+          "writable": true,
+          "optional": true
+        },
+        {
+          "name": "scan_perm_a",
+          "writable": true,
+          "optional": true
+        },
+        {
+          "name": "scan_perm_b",
+          "writable": true,
+          "optional": true
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "flip_sides",
+      "discriminator": [
+        115,
+        91,
+        32,
+        210,
+        167,
+        83,
+        79,
+        227
+      ],
+      "accounts": [
+        {
+          "name": "signer",
+          "signer": true
+        },
+        {
+          "name": "table",
+          "writable": true
+        },
+        {
+          "name": "seat_secret",
+          "writable": true
+        },
+        {
+          "name": "price_feed",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  114,
+                  105,
+                  99,
+                  101,
+                  95,
+                  102,
+                  101,
+                  101,
+                  100
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "table"
+              }
+            ]
+          }
+        },
+        {
+          "name": "pyth_oracle",
+          "optional": true
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "init_seat_permissions",
+      "discriminator": [
+        249,
+        73,
+        200,
+        231,
+        59,
+        18,
+        190,
+        212
+      ],
+      "accounts": [
+        {
+          "name": "table"
+        },
+        {
+          "name": "seat_secret",
+          "writable": true
+        },
+        {
+          "name": "scan_intel",
+          "writable": true
+        },
+        {
+          "name": "seat_permission",
+          "writable": true
+        },
+        {
+          "name": "scan_permission",
+          "writable": true
+        },
+        {
+          "name": "ephemeral_vault",
+          "writable": true
+        },
+        {
+          "name": "magic_program"
+        },
+        {
+          "name": "permission_program",
+          "address": "ACLseoPoyC3cBqoUtkbjZ4aDrkurZW86v19pXz2XQnp1"
+        }
+      ],
+      "args": [
+        {
+          "name": "seat_idx",
+          "type": "u8"
+        }
+      ]
+    },
+    {
+      "name": "join_table",
+      "discriminator": [
+        14,
+        117,
+        84,
+        51,
+        95,
+        146,
+        171,
+        70
+      ],
+      "accounts": [
+        {
+          "name": "authority_b",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "table",
+          "writable": true
+        },
+        {
+          "name": "authority_b_ata",
+          "writable": true
+        },
+        {
+          "name": "table_vault",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  118,
+                  97,
+                  117,
+                  108,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "table"
+              }
+            ]
+          }
+        },
+        {
+          "name": "seat_secret_b",
+          "writable": true
+        },
+        {
+          "name": "scan_intel_b",
+          "writable": true
+        },
+        {
+          "name": "token_program",
+          "address": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "approved_signer_b",
+          "type": "pubkey"
+        }
+      ]
+    },
+    {
+      "name": "player_action",
+      "discriminator": [
+        37,
+        85,
+        25,
+        135,
+        200,
+        116,
+        96,
+        101
+      ],
+      "accounts": [
+        {
+          "name": "signer",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "table",
+          "writable": true
+        },
+        {
+          "name": "seat_secret_a",
+          "writable": true
+        },
+        {
+          "name": "seat_secret_b",
+          "writable": true
+        },
+        {
+          "name": "scan_intel_a",
+          "writable": true
+        },
+        {
+          "name": "scan_intel_b",
+          "writable": true
+        },
+        {
+          "name": "price_feed",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  114,
+                  105,
+                  99,
+                  101,
+                  95,
+                  102,
+                  101,
+                  101,
+                  100
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "table"
+              }
+            ]
+          }
+        },
+        {
+          "name": "magic_context",
+          "writable": true,
+          "optional": true
+        },
+        {
+          "name": "magic_program",
+          "optional": true
+        },
+        {
+          "name": "table_vault",
+          "optional": true
+        },
+        {
+          "name": "vault_auth",
+          "optional": true
+        },
+        {
+          "name": "authority_a_ata",
+          "optional": true
+        },
+        {
+          "name": "authority_b_ata",
+          "optional": true
+        },
+        {
+          "name": "ephemeral_vault",
+          "writable": true,
+          "optional": true
+        },
+        {
+          "name": "permission_program",
+          "optional": true
+        },
+        {
+          "name": "seat_perm_a",
+          "writable": true,
+          "optional": true
+        },
+        {
+          "name": "seat_perm_b",
+          "writable": true,
+          "optional": true
+        },
+        {
+          "name": "scan_perm_a",
+          "writable": true,
+          "optional": true
+        },
+        {
+          "name": "scan_perm_b",
+          "writable": true,
+          "optional": true
+        }
+      ],
+      "args": [
+        {
+          "name": "action",
+          "type": {
+            "defined": {
+              "name": "ActionKind"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "process_undelegation",
+      "discriminator": [
+        196,
+        28,
+        41,
+        206,
+        48,
+        37,
+        51,
+        167
+      ],
+      "accounts": [
+        {
+          "name": "base_account",
+          "writable": true
+        },
+        {
+          "name": "buffer",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  117,
+                  110,
+                  100,
+                  101,
+                  108,
+                  101,
+                  103,
+                  97,
+                  116,
+                  101,
+                  45,
+                  98,
+                  117,
+                  102,
+                  102,
+                  101,
+                  114
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "base_account"
+              }
+            ],
+            "program": {
+              "kind": "const",
+              "value": [
+                181,
+                183,
+                0,
+                225,
+                242,
+                87,
+                58,
+                192,
+                204,
+                6,
+                34,
+                1,
+                52,
+                74,
+                207,
+                151,
+                184,
+                53,
+                6,
+                235,
+                140,
+                229,
+                25,
+                152,
+                204,
+                98,
+                126,
+                24,
+                147,
+                128,
+                167,
+                62
+              ]
+            }
+          }
+        },
+        {
+          "name": "payer",
+          "writable": true
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "account_seeds",
+          "type": {
+            "vec": "bytes"
+          }
+        }
+      ]
+    },
+    {
+      "name": "scan_opponent",
+      "discriminator": [
+        12,
+        4,
+        61,
+        168,
+        185,
+        190,
+        164,
+        89
+      ],
+      "accounts": [
+        {
+          "name": "signer",
+          "signer": true
+        },
+        {
+          "name": "table",
+          "writable": true
+        },
+        {
+          "name": "target_seat_secret"
+        },
+        {
+          "name": "target_scan_intel",
+          "writable": true
+        },
+        {
+          "name": "scan_permission",
+          "writable": true,
+          "optional": true
+        },
+        {
+          "name": "ephemeral_vault",
+          "writable": true,
+          "optional": true
+        },
+        {
+          "name": "magic_program",
+          "optional": true
+        },
+        {
+          "name": "permission_program",
+          "optional": true
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "seal_hand",
+      "discriminator": [
+        121,
+        87,
+        150,
+        86,
+        178,
+        255,
+        105,
+        160
+      ],
+      "accounts": [
+        {
+          "name": "signer",
+          "signer": true
+        },
+        {
+          "name": "table",
+          "writable": true
+        },
+        {
+          "name": "seat_secret",
+          "writable": true
+        },
+        {
+          "name": "price_feed",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  114,
+                  105,
+                  99,
+                  101,
+                  95,
+                  102,
+                  101,
+                  101,
+                  100
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "table"
+              }
+            ]
+          }
+        },
+        {
+          "name": "pyth_oracle",
+          "optional": true
+        }
+      ],
+      "args": [
+        {
+          "name": "side",
+          "type": "i8"
+        },
+        {
+          "name": "leverage",
+          "type": "u16"
+        }
+      ]
+    },
+    {
+      "name": "settle_payouts_l1",
+      "discriminator": [
+        53,
+        188,
+        2,
+        92,
+        172,
+        2,
+        239,
+        54
+      ],
+      "accounts": [
+        {
+          "name": "table",
+          "writable": true
+        },
+        {
+          "name": "vault_auth",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  118,
+                  97,
+                  117,
+                  108,
+                  116,
+                  95,
+                  97,
+                  117,
+                  116,
+                  104
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "table"
+              }
+            ]
+          }
+        },
+        {
+          "name": "table_vault",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  118,
+                  97,
+                  117,
+                  108,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "table"
+              }
+            ]
+          }
+        },
+        {
+          "name": "authority_a_ata",
+          "writable": true
+        },
+        {
+          "name": "authority_b_ata",
+          "writable": true
+        },
+        {
+          "name": "token_program",
+          "address": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+        },
+        {
+          "name": "source_program",
+          "address": "3P9KAHk8wpwxy6sRS6HGH8WAmVpSFaHZNLCb3S5izb8h"
+        },
+        {
+          "name": "escrow_auth"
+        },
+        {
+          "name": "escrow",
+          "writable": true
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "showdown",
+      "discriminator": [
+        42,
+        62,
+        227,
+        166,
+        247,
+        144,
+        182,
+        162
+      ],
+      "accounts": [
+        {
+          "name": "payer",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "table",
+          "writable": true
+        },
+        {
+          "name": "seat_secret_a",
+          "writable": true
+        },
+        {
+          "name": "seat_secret_b",
+          "writable": true
+        },
+        {
+          "name": "scan_intel_a",
+          "writable": true
+        },
+        {
+          "name": "scan_intel_b",
+          "writable": true
+        },
+        {
+          "name": "price_feed",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  114,
+                  105,
+                  99,
+                  101,
+                  95,
+                  102,
+                  101,
+                  101,
+                  100
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "table"
+              }
+            ]
+          }
+        },
+        {
+          "name": "pyth_oracle",
+          "optional": true
+        },
+        {
+          "name": "magic_context",
+          "writable": true,
+          "optional": true
+        },
+        {
+          "name": "magic_program",
+          "optional": true
+        },
+        {
+          "name": "table_vault",
+          "optional": true
+        },
+        {
+          "name": "vault_auth",
+          "optional": true
+        },
+        {
+          "name": "authority_a_ata",
+          "optional": true
+        },
+        {
+          "name": "authority_b_ata",
+          "optional": true
+        },
+        {
+          "name": "ephemeral_vault",
+          "writable": true,
+          "optional": true
+        },
+        {
+          "name": "permission_program",
+          "optional": true
+        },
+        {
+          "name": "seat_perm_a",
+          "writable": true,
+          "optional": true
+        },
+        {
+          "name": "seat_perm_b",
+          "writable": true,
+          "optional": true
+        },
+        {
+          "name": "scan_perm_a",
+          "writable": true,
+          "optional": true
+        },
+        {
+          "name": "scan_perm_b",
+          "writable": true,
+          "optional": true
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "tick_market",
+      "discriminator": [
+        152,
+        213,
+        67,
+        35,
+        69,
+        138,
+        194,
+        25
+      ],
+      "accounts": [
+        {
+          "name": "signer",
+          "docs": [
+            "Optional signer required ONLY when pushing a `turbo_price_e8` on a Turbo Replay table"
+          ],
+          "signer": true,
+          "optional": true
+        },
+        {
+          "name": "table",
+          "writable": true
+        },
+        {
+          "name": "seat_secret_a",
+          "writable": true
+        },
+        {
+          "name": "seat_secret_b",
+          "writable": true
+        },
+        {
+          "name": "price_feed",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  112,
+                  114,
+                  105,
+                  99,
+                  101,
+                  95,
+                  102,
+                  101,
+                  101,
+                  100
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "table"
+              }
+            ]
+          }
+        },
+        {
+          "name": "pyth_oracle",
+          "optional": true
+        }
+      ],
+      "args": [
+        {
+          "name": "turbo_price_e8",
+          "type": {
+            "option": "i64"
+          }
+        }
+      ]
+    }
+  ],
+  "accounts": [
+    {
+      "name": "PriceFeed",
+      "discriminator": [
+        189,
+        103,
+        252,
+        23,
+        152,
+        35,
+        243,
+        156
+      ]
+    },
+    {
+      "name": "ScanIntel",
+      "discriminator": [
+        51,
+        248,
+        198,
+        74,
+        56,
+        210,
+        55,
+        227
+      ]
+    },
+    {
+      "name": "SeatSecret",
+      "discriminator": [
+        182,
+        72,
+        214,
+        153,
+        148,
+        124,
+        217,
+        62
+      ]
+    },
+    {
+      "name": "Table",
+      "discriminator": [
+        34,
+        100,
+        138,
+        97,
+        236,
+        129,
+        230,
+        112
+      ]
+    }
+  ],
+  "events": [
+    {
+      "name": "HandResolved",
+      "discriminator": [
+        205,
+        0,
+        234,
+        65,
+        250,
+        201,
+        175,
+        77
+      ]
+    },
+    {
+      "name": "HandStarted",
+      "discriminator": [
+        92,
+        115,
+        135,
+        103,
+        133,
+        169,
+        143,
+        43
+      ]
+    },
+    {
+      "name": "OpponentScanned",
+      "discriminator": [
+        141,
+        59,
+        195,
+        48,
+        114,
+        163,
+        240,
+        232
+      ]
+    },
+    {
+      "name": "PayoutsSettledL1",
+      "discriminator": [
+        94,
+        142,
+        90,
+        192,
+        73,
+        142,
+        154,
+        222
+      ]
+    },
+    {
+      "name": "PlayerActed",
+      "discriminator": [
+        234,
+        216,
+        112,
+        164,
+        39,
+        147,
+        50,
+        87
+      ]
+    },
+    {
+      "name": "TableCreated",
+      "discriminator": [
+        164,
+        233,
+        12,
+        97,
+        250,
+        213,
+        187,
+        147
+      ]
+    }
+  ],
+  "errors": [
+    {
+      "code": 6000,
+      "name": "InvalidTableParams",
+      "msg": "Invalid deposit, ante, or scan fee parameters"
+    },
+    {
+      "code": 6001,
+      "name": "InvalidPhase",
+      "msg": "Action not allowed in current table phase"
+    },
+    {
+      "code": 6002,
+      "name": "UnauthorizedSigner",
+      "msg": "Signer is not authorized for this seat"
+    },
+    {
+      "code": 6003,
+      "name": "InvalidSeatIndex",
+      "msg": "Invalid seat index (must be 0 or 1)"
+    },
+    {
+      "code": 6004,
+      "name": "AlreadySealed",
+      "msg": "Seat has already sealed its hand"
+    },
+    {
+      "code": 6005,
+      "name": "InvalidSide",
+      "msg": "Invalid position side (must be +1 LONG or -1 SHORT)"
+    },
+    {
+      "code": 6006,
+      "name": "InvalidLeverage",
+      "msg": "Invalid leverage tier (must be 50, 250, or 1000)"
+    },
+    {
+      "code": 6007,
+      "name": "InvalidPrice",
+      "msg": "Invalid or non-positive oracle price"
+    },
+    {
+      "code": 6008,
+      "name": "InvalidOracleAccount",
+      "msg": "Oracle account owner or key mismatch"
+    },
+    {
+      "code": 6009,
+      "name": "StaleOraclePrice",
+      "msg": "Oracle price feed is stale"
+    },
+    {
+      "code": 6010,
+      "name": "MathOverflow",
+      "msg": "Arithmetic overflow"
+    },
+    {
+      "code": 6011,
+      "name": "InvalidRaiseAmount",
+      "msg": "Raise amount must be > 0 and <= min(remaining_stack_a, remaining_stack_b)"
+    },
+    {
+      "code": 6012,
+      "name": "RaiseAlreadyPending",
+      "msg": "Cannot raise while another raise is already pending"
+    },
+    {
+      "code": 6013,
+      "name": "RaiseLockedNearShowdown",
+      "msg": "Raises are locked in the final 5 seconds of the hand"
+    },
+    {
+      "code": 6014,
+      "name": "NoPendingRaise",
+      "msg": "No pending raise to call or fold against"
+    },
+    {
+      "code": 6015,
+      "name": "CannotRespondToOwnRaise",
+      "msg": "Raiser cannot call or fold their own pending raise"
+    },
+    {
+      "code": 6016,
+      "name": "ScanLockedNearShowdown",
+      "msg": "Scans are locked in the final 3 seconds of the hand"
+    },
+    {
+      "code": 6017,
+      "name": "AlreadyScanned",
+      "msg": "Player has already scanned this hand"
+    },
+    {
+      "code": 6018,
+      "name": "InsufficientStackForScan",
+      "msg": "Insufficient remaining stack after reserving required call amount"
+    },
+    {
+      "code": 6019,
+      "name": "FlipAlreadyUsed",
+      "msg": "Flip Sides has already been used this hand"
+    },
+    {
+      "code": 6020,
+      "name": "GhostCannotFlip",
+      "msg": "Silently liquidated Ghost hands cannot Flip Sides — bluff a fold instead"
+    },
+    {
+      "code": 6021,
+      "name": "HandNotExpired",
+      "msg": "Hand clock has not expired yet"
+    },
+    {
+      "code": 6022,
+      "name": "HandExpired",
+      "msg": "Hand clock has expired — call showdown to finalize"
+    },
+    {
+      "code": 6023,
+      "name": "LiveOracleRequired",
+      "msg": "Live mode requires authoritative Pyth Lazer SOL/USD oracle account"
+    },
+    {
+      "code": 6024,
+      "name": "TurboPriceNotAllowedInLiveMode",
+      "msg": "Turbo replay price injection is forbidden on a live Pyth table"
+    },
+    {
+      "code": 6025,
+      "name": "UnauthorizedTurboPusher",
+      "msg": "Only an authorized seat signer or authority may push Turbo Replay prices"
+    },
+    {
+      "code": 6026,
+      "name": "SolvencyViolation",
+      "msg": "Solvency conservation invariant violated"
+    },
+    {
+      "code": 6027,
+      "name": "AlreadySettled",
+      "msg": "Table payouts have already been settled on L1"
+    },
+    {
+      "code": 6028,
+      "name": "NotReadyForSettlement",
+      "msg": "Table is not ready for L1 settlement"
+    },
+    {
+      "code": 6029,
+      "name": "InvalidOpponent",
+      "msg": "Player B cannot be the same authority in PvP mode unless bot flag is set"
+    },
+    {
+      "code": 6030,
+      "name": "InvalidTargetSeat",
+      "msg": "Target seat account does not match expected opponent seat"
+    }
+  ],
+  "types": [
+    {
+      "name": "ActionKind",
+      "type": {
+        "kind": "enum",
+        "variants": [
+          {
+            "name": "Raise",
+            "fields": [
+              {
+                "name": "amount",
+                "type": "u64"
+              }
+            ]
+          },
+          {
+            "name": "Call"
+          },
+          {
+            "name": "Check"
+          },
+          {
+            "name": "Fold"
+          }
+        ]
+      }
+    },
+    {
+      "name": "DelegateKind",
+      "docs": [
+        "Generic PDA delegation kind so every gameplay PDA delegates cleanly with",
+        "MagicBlock's `#[delegate]` macro without exceeding the 1232-byte legacy tx limit."
+      ],
+      "type": {
+        "kind": "enum",
+        "variants": [
+          {
+            "name": "Table"
+          },
+          {
+            "name": "SeatSecretA"
+          },
+          {
+            "name": "SeatSecretB"
+          },
+          {
+            "name": "ScanIntelA"
+          },
+          {
+            "name": "ScanIntelB"
+          },
+          {
+            "name": "PriceFeed"
+          }
+        ]
+      }
+    },
+    {
+      "name": "HandResolved",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "table",
+            "type": "pubkey"
+          },
+          {
+            "name": "winner_seat",
+            "type": "u8"
+          },
+          {
+            "name": "outcome_code",
+            "type": {
+              "defined": {
+                "name": "OutcomeCode"
+              }
+            }
+          },
+          {
+            "name": "payout_a",
+            "type": "u64"
+          },
+          {
+            "name": "payout_b",
+            "type": "u64"
+          },
+          {
+            "name": "final_price_e8",
+            "type": "i64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "HandStarted",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "table",
+            "type": "pubkey"
+          },
+          {
+            "name": "start_price_e8",
+            "type": "i64"
+          },
+          {
+            "name": "hand_started_at_ms",
+            "type": "i64"
+          },
+          {
+            "name": "phase_ends_at_ms",
+            "type": "i64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "OpponentScanned",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "table",
+            "type": "pubkey"
+          },
+          {
+            "name": "scanner_seat",
+            "type": "u8"
+          },
+          {
+            "name": "target_seat",
+            "type": "u8"
+          },
+          {
+            "name": "scanned_at_ms",
+            "type": "i64"
+          },
+          {
+            "name": "pot",
+            "type": "u64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "OutcomeCode",
+      "type": {
+        "kind": "enum",
+        "variants": [
+          {
+            "name": "None"
+          },
+          {
+            "name": "StandardPnlWin"
+          },
+          {
+            "name": "FoldWin"
+          },
+          {
+            "name": "AutoFoldTimeout"
+          },
+          {
+            "name": "GhostPot"
+          },
+          {
+            "name": "CounterFlipTrap"
+          },
+          {
+            "name": "ExposedGhost"
+          },
+          {
+            "name": "DeadReadScan"
+          },
+          {
+            "name": "SplitPotTie"
+          }
+        ]
+      }
+    },
+    {
+      "name": "PayoutsSettledL1",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "table",
+            "type": "pubkey"
+          },
+          {
+            "name": "authority_a",
+            "type": "pubkey"
+          },
+          {
+            "name": "payout_a",
+            "type": "u64"
+          },
+          {
+            "name": "authority_b",
+            "type": "pubkey"
+          },
+          {
+            "name": "payout_b",
+            "type": "u64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "Phase",
+      "type": {
+        "kind": "enum",
+        "variants": [
+          {
+            "name": "WaitingForPlayerB"
+          },
+          {
+            "name": "Sealing"
+          },
+          {
+            "name": "Street1"
+          },
+          {
+            "name": "Street2"
+          },
+          {
+            "name": "Settling"
+          },
+          {
+            "name": "Settled"
+          }
+        ]
+      }
+    },
+    {
+      "name": "PlayerActed",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "table",
+            "type": "pubkey"
+          },
+          {
+            "name": "seat_idx",
+            "type": "u8"
+          },
+          {
+            "name": "action",
+            "type": "u8"
+          },
+          {
+            "name": "amount",
+            "type": "u64"
+          },
+          {
+            "name": "pot",
+            "type": "u64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "PriceFeed",
+      "docs": [
+        "Delegated per-table PriceFeed PDA used for optional `TURBO VOL REPLAY` mode",
+        "(and as a resilient fallback snapshot if external oracle temporarily stalls)."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "table",
+            "type": "pubkey"
+          },
+          {
+            "name": "price_e8",
+            "type": "i64"
+          },
+          {
+            "name": "publish_time_ms",
+            "type": "i64"
+          },
+          {
+            "name": "is_turbo_replay",
+            "type": "bool"
+          },
+          {
+            "name": "bump",
+            "type": "u8"
+          }
+        ]
+      }
+    },
+    {
+      "name": "ScanIntel",
+      "docs": [
+        "Selective-disclosure PDA revealed to the scanner on `scan_opponent`.",
+        "Intentionally stores ONLY direction + timestamp so scanning NEVER leaks",
+        "leverage, entry price, liquidation price, or Silent Liquidation Ghost status!"
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "table",
+            "type": "pubkey"
+          },
+          {
+            "name": "target_seat_idx",
+            "type": "u8"
+          },
+          {
+            "name": "scanned",
+            "type": "bool"
+          },
+          {
+            "name": "revealed_side",
+            "type": "i8"
+          },
+          {
+            "name": "scanned_at_ms",
+            "type": "i64"
+          },
+          {
+            "name": "bump",
+            "type": "u8"
+          }
+        ]
+      }
+    },
+    {
+      "name": "SeatSecret",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "table",
+            "type": "pubkey"
+          },
+          {
+            "name": "seat_idx",
+            "type": "u8"
+          },
+          {
+            "name": "authority",
+            "type": "pubkey"
+          },
+          {
+            "name": "approved_signer",
+            "type": "pubkey"
+          },
+          {
+            "name": "sealed",
+            "type": "bool"
+          },
+          {
+            "name": "side",
+            "type": "i8"
+          },
+          {
+            "name": "leverage",
+            "type": "u16"
+          },
+          {
+            "name": "entry_price_e8",
+            "type": "i64"
+          },
+          {
+            "name": "liq_price_e8",
+            "type": "i64"
+          },
+          {
+            "name": "realized_pnl_bps",
+            "type": "i64"
+          },
+          {
+            "name": "marked_pnl_bps",
+            "type": "i64"
+          },
+          {
+            "name": "flip_used",
+            "type": "bool"
+          },
+          {
+            "name": "counter_flipped",
+            "type": "bool"
+          },
+          {
+            "name": "liquidated",
+            "type": "bool"
+          },
+          {
+            "name": "liquidated_at_ms",
+            "type": "i64"
+          },
+          {
+            "name": "liquidated_at_slot",
+            "type": "u64"
+          },
+          {
+            "name": "bump",
+            "type": "u8"
+          }
+        ]
+      }
+    },
+    {
+      "name": "Table",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "table_id",
+            "type": "u64"
+          },
+          {
+            "name": "mint",
+            "type": "pubkey"
+          },
+          {
+            "name": "authority_a",
+            "type": "pubkey"
+          },
+          {
+            "name": "authority_b",
+            "type": "pubkey"
+          },
+          {
+            "name": "approved_signer_a",
+            "type": "pubkey"
+          },
+          {
+            "name": "approved_signer_b",
+            "type": "pubkey"
+          },
+          {
+            "name": "deposit_a",
+            "type": "u64"
+          },
+          {
+            "name": "deposit_b",
+            "type": "u64"
+          },
+          {
+            "name": "ante",
+            "type": "u64"
+          },
+          {
+            "name": "scan_fee",
+            "type": "u64"
+          },
+          {
+            "name": "remaining_stack_a",
+            "type": "u64"
+          },
+          {
+            "name": "remaining_stack_b",
+            "type": "u64"
+          },
+          {
+            "name": "committed_a",
+            "type": "u64"
+          },
+          {
+            "name": "committed_b",
+            "type": "u64"
+          },
+          {
+            "name": "pot",
+            "type": "u64"
+          },
+          {
+            "name": "pending_raise",
+            "type": "u64"
+          },
+          {
+            "name": "raiser_seat",
+            "type": "u8"
+          },
+          {
+            "name": "phase",
+            "type": {
+              "defined": {
+                "name": "Phase"
+              }
+            }
+          },
+          {
+            "name": "hand_started_at_ms",
+            "type": "i64"
+          },
+          {
+            "name": "phase_ends_at_ms",
+            "type": "i64"
+          },
+          {
+            "name": "start_price_e8",
+            "type": "i64"
+          },
+          {
+            "name": "last_price_e8",
+            "type": "i64"
+          },
+          {
+            "name": "is_turbo_replay",
+            "type": "bool"
+          },
+          {
+            "name": "is_bot_table",
+            "type": "bool"
+          },
+          {
+            "name": "a_scanned_b_at_ms",
+            "type": "i64"
+          },
+          {
+            "name": "b_scanned_a_at_ms",
+            "type": "i64"
+          },
+          {
+            "name": "a_sealed",
+            "type": "bool"
+          },
+          {
+            "name": "b_sealed",
+            "type": "bool"
+          },
+          {
+            "name": "winner_seat",
+            "type": "u8"
+          },
+          {
+            "name": "payout_a",
+            "type": "u64"
+          },
+          {
+            "name": "payout_b",
+            "type": "u64"
+          },
+          {
+            "name": "outcome_code",
+            "type": {
+              "defined": {
+                "name": "OutcomeCode"
+              }
+            }
+          },
+          {
+            "name": "revealed_side_a",
+            "type": "i8"
+          },
+          {
+            "name": "revealed_lev_a",
+            "type": "u16"
+          },
+          {
+            "name": "revealed_pnl_bps_a",
+            "type": "i64"
+          },
+          {
+            "name": "revealed_liq_a",
+            "type": "bool"
+          },
+          {
+            "name": "revealed_side_b",
+            "type": "i8"
+          },
+          {
+            "name": "revealed_lev_b",
+            "type": "u16"
+          },
+          {
+            "name": "revealed_pnl_bps_b",
+            "type": "i64"
+          },
+          {
+            "name": "revealed_liq_b",
+            "type": "bool"
+          },
+          {
+            "name": "settled",
+            "type": "bool"
+          },
+          {
+            "name": "bump",
+            "type": "u8"
+          }
+        ]
+      }
+    },
+    {
+      "name": "TableCreated",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "table",
+            "type": "pubkey"
+          },
+          {
+            "name": "table_id",
+            "type": "u64"
+          },
+          {
+            "name": "authority_a",
+            "type": "pubkey"
+          },
+          {
+            "name": "deposit",
+            "type": "u64"
+          },
+          {
+            "name": "ante",
+            "type": "u64"
+          },
+          {
+            "name": "scan_fee",
+            "type": "u64"
+          },
+          {
+            "name": "is_turbo_replay",
+            "type": "bool"
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,72 @@
+@import "tailwindcss";
+
+@theme {
+  --color-void: #060809;
+  --color-chassis: #0C1012;
+  --color-felt-center: #0D211B;
+  --color-felt-edge: #07110E;
+  --color-obsidian: #111619;
+  --color-obsidian-elevated: #171E22;
+  --color-rail: #1D2A26;
+  --color-steel: #2A3633;
+  --color-brass: #8C6F2E;
+  --color-ink-primary: #F2EFE9;
+  --color-ink-secondary: #96A39E;
+  --color-ink-muted: #54615D;
+  --color-long: #00E599;
+  --color-long-dim: #072C20;
+  --color-short: #FF3B5C;
+  --color-short-dim: #2F0C14;
+  --color-pot: #E5B84B;
+  --color-pot-bright: #F8D982;
+  --color-pot-dim: #2B220E;
+  --color-tee: #64D2FF;
+  --color-tee-dim: #0A222E;
+  --color-danger: #FF1E38;
+  --color-ghost: #7A8582;
+
+  --font-display: "Barlow Condensed", sans-serif;
+  --font-mono: "JetBrains Mono", monospace;
+  --font-sans: "Inter", system-ui, sans-serif;
+}
+
+:root {
+  --bg-void: #060809;
+  --bg-chassis: #0C1012;
+  --bg-felt-center: #0D211B;
+  --bg-felt-edge: #07110E;
+  --felt-radial: radial-gradient(
+    ellipse 78% 68% at 50% 48%,
+    var(--bg-felt-center) 0%,
+    var(--bg-felt-edge) 72%,
+    var(--bg-void) 100%
+  );
+  --card-sheen: linear-gradient(
+    135deg,
+    rgba(242, 239, 233, 0.08) 0%,
+    rgba(242, 239, 233, 0) 45%,
+    rgba(229, 184, 75, 0.05) 100%
+  );
+}
+
+.tabular-nums-strict {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.felt-surface {
+  background-image: var(--felt-radial);
+}
+
+@keyframes counterScanPulse {
+  0%, 100% {
+    box-shadow: inset 0 0 48px rgba(255, 30, 56, 0.16);
+  }
+  50% {
+    box-shadow: inset 0 0 72px rgba(255, 30, 56, 0.48);
+  }
+}
+
+.counter-scan-alarm {
+  animation: counterScanPulse 0.5s ease-in-out infinite;
+}
