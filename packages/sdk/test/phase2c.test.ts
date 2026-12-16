@@ -1,14 +1,24 @@
 import { describe, expect, test } from "bun:test";
 import { PublicKey } from "@solana/web3.js";
 import {
+  ActionReceipt,
+  AtomicHandState,
+  BlindCallBot,
+  BlindCallClient,
   CHIP_UNIT,
+  GUIDED_CRITICAL_WICK_STEP_INDEX,
   GUIDED_GHOST_LOCKED_LEVERAGE,
+  GUIDED_GHOST_LOCKED_SIDE,
+  GameplayDomainEvent,
+  GameplaySessionController,
   SIDE_LONG,
   SIDE_SHORT,
   SeatSecretState,
   TableState,
+  advanceGuidedCurveStepOnConfirmedTick,
   buildPvpJoinUrl,
   buildSynchronizedPosition,
+  buildTableBundle,
   computeLegPnlBps,
   computeLiqPriceE8,
   createGuidedPublicTapeTracker,
@@ -168,16 +178,31 @@ describe("Phase 2C — Guided Ghost Reliability & Competitive Mode Preservation"
   test("prevents premature completion across sealing -> adverse_wick -> recovery, then unlocks bluff", () => {
     const tracker = createGuidedPublicTapeTracker();
 
-    // 1. Sealing stage: 1000x locked
+    // 1. Sealing stage: LONG 1000x strictly locked for introductory guided hand
     const sealingTable = mockTable({ phase: "sealing", aSealed: false });
     const gSeal = deriveGuidedGhostState({
       table: sealingTable,
       seat: null,
-      playerSide: SIDE_LONG,
+      playerSide: SIDE_SHORT, // Even if caller passes SHORT, intro locks LONG 1000x!
       publicTracker: tracker,
     });
     expect(gSeal.stage).toBe("seal_1000x");
+    expect(gSeal.lockedSide).toBe(GUIDED_GHOST_LOCKED_SIDE);
     expect(gSeal.lockedLeverage).toBe(GUIDED_GHOST_LOCKED_LEVERAGE);
+    expect(gSeal.blockedActions).toContain("direction_change");
+    expect(gSeal.blockedActions).toContain("leverage_change");
+    const capsSeal = deriveActionCapabilities({
+      mode: "guided_ghost",
+      stage: "sealing",
+      seatIdx: 0,
+      table: sealingTable,
+      position: null,
+      guidedGhost: gSeal,
+      remainingMs: 4_000,
+      actionBusy: false,
+    });
+    expect(capsSeal.lockedSide).toBe(SIDE_LONG);
+    expect(capsSeal.lockedLeverage).toBe(1000);
 
     // 2. Adverse wick (-3.5 bps, not yet liquidated): RAISE / FLIP / SCAN / FOLD blocked!
     const tWick1 = mockTable({ lastPriceE8: 99_96500000 });
@@ -271,11 +296,335 @@ describe("Phase 2C — Guided Ghost Reliability & Competitive Mode Preservation"
         remainingMs: 25_000,
         actionBusy: false,
       });
+      expect(caps.lockedSide).toBeNull();
       expect(caps.lockedLeverage).toBeNull();
       expect(caps.canRaise).toBe(true);
       expect(caps.canFlip).toBe(true);
       expect(caps.canScan).toBe(true);
     }
+  });
+
+  test("missed critical adverse wick sample still recognizes post-wick recovery without weakening premature raise protection", () => {
+    const tracker = createGuidedPublicTapeTracker();
+
+    // Opening tick (-3.5 bps at +1.2s): NOT recovered -> premature raise must NOT fold!
+    const tOpen = mockTable({
+      handStartedAtMs: 1_000_000,
+      lastTickAtMs: 1_001_200,
+      lastPriceE8: 99_96500000,
+    });
+    updateGuidedPublicTapeTracker(tracker, tOpen, SIDE_LONG, 1_001_200);
+    expect(tracker.adverseWickSeen).toBe(false);
+    expect(tracker.recoverySeenAfterWick).toBe(false);
+
+    // Delayed poll SKIPS both -14.5 bps and -13.0 bps wick ticks completely!
+    // Next observed sample is +6.5 bps recovery at +4.5s elapsed:
+    const tDelayedRecovery = mockTable({
+      handStartedAtMs: 1_000_000,
+      lastTickAtMs: 1_004_500,
+      lastPriceE8: 100_06500000,
+    });
+    updateGuidedPublicTapeTracker(tracker, tDelayedRecovery, SIDE_LONG, 1_004_500);
+    expect(tracker.adverseWickSeen).toBe(false);
+    expect(tracker.inferredPostWickRecovery).toBe(true);
+    expect(tracker.recoverySeenAfterWick).toBe(true);
+    expect(tracker.recoverySource).toBe("inferred_post_wick_recovery");
+
+    // Also verify a single late sample at strong +15.5 bps recovery succeeds immediately
+    const tracker2 = createGuidedPublicTapeTracker();
+    const tStrong = mockTable({
+      handStartedAtMs: 1_000_000,
+      lastTickAtMs: 1_002_000,
+      lastPriceE8: 100_15500000,
+    });
+    updateGuidedPublicTapeTracker(tracker2, tStrong, SIDE_LONG, 1_002_000);
+    expect(tracker2.recoverySeenAfterWick).toBe(true);
+    expect(tracker2.inferredPostWickRecovery).toBe(true);
+  });
+
+  test("failed tick submission on critical adverse wick never skips wick; retries until onchain liquidation confirms", async () => {
+    // Pure step helper check: pins at critical wick index until seatLiquidated === true
+    expect(
+      advanceGuidedCurveStepOnConfirmedTick({ currentStep: 0, seatLiquidated: false })
+    ).toBe(GUIDED_CRITICAL_WICK_STEP_INDEX);
+    expect(
+      advanceGuidedCurveStepOnConfirmedTick({ currentStep: 1, seatLiquidated: false })
+    ).toBe(GUIDED_CRITICAL_WICK_STEP_INDEX);
+    expect(
+      advanceGuidedCurveStepOnConfirmedTick({ currentStep: 1, seatLiquidated: true })
+    ).toBe(2);
+
+    // Full GameplaySessionController simulation with a transient RPC failure on the critical wick!
+    const now = Date.now();
+    const startE8 = 100_00000000;
+    const bundle = buildTableBundle(77n, PublicKey.default, PublicKey.default, PublicKey.default);
+
+    let currentTable = mockTable({
+      phase: "sealing",
+      aSealed: false,
+      bSealed: true,
+      startPriceE8: startE8,
+      lastPriceE8: startE8,
+      handStartedAtMs: 0,
+      phaseEndsAtMs: now + 5_000,
+    });
+    let currentSeat = mockSeat({ sealed: false, side: 0, leverage: 0, liquidated: false, markedPnlBps: 0 });
+    const sealedCalls: Array<{ side: number; lev: number }> = [];
+    const submittedTurboPricesE8: number[] = [];
+    let tickAttempt = 0;
+
+    const makeAtomic = (): AtomicHandState => ({
+      slot: 100 + tickAttempt,
+      fetchedAtMs: Date.now(),
+      table: { ...currentTable },
+      seat: { ...currentSeat },
+      rivalScan: null,
+    });
+
+    const mockClient = {
+      fetchAtomicHandState: async () => makeAtomic(),
+      sealHand: async (_b: unknown, _idx: number, side: number, lev: number) => {
+        sealedCalls.push({ side, lev });
+        currentTable = {
+          ...currentTable,
+          phase: "street1",
+          aSealed: true,
+          handStartedAtMs: Date.now(),
+          phaseEndsAtMs: Date.now() + 30_000,
+          startPriceE8: startE8,
+          lastPriceE8: startE8,
+          lastTickAtMs: Date.now(),
+        };
+        currentSeat = mockSeat({
+          sealed: true,
+          side,
+          leverage: lev,
+          entryPriceE8: startE8,
+          liqPriceE8: computeLiqPriceE8(startE8, side, lev, 0),
+          markedPnlBps: 0,
+          liquidated: false,
+        });
+        return { step: "seal_hand", layer: "TEE", signature: "sig-seal", latencyMs: 40, timestamp: Date.now() } as ActionReceipt;
+      },
+      tickMarketAndSync: async (_b: unknown, _idx: number, _isTurbo: boolean, turboPriceE8?: bigint) => {
+        tickAttempt++;
+        const px = Number(turboPriceE8 ?? BigInt(startE8));
+        submittedTurboPricesE8.push(px);
+
+        // Inject a transient RPC failure RIGHT ON the critical -14.5 bps adverse wick (attempt #2)!
+        if (tickAttempt === 2) {
+          throw new Error("Simulated transient ER RPC timeout on adverse wick");
+        }
+
+        currentTable = {
+          ...currentTable,
+          lastPriceE8: px,
+          lastTickAtMs: Date.now(),
+        };
+        if (!currentSeat.liquidated) {
+          const pnl = computeLegPnlBps(currentSeat.entryPriceE8, px, currentSeat.side, currentSeat.leverage);
+          if (pnl <= -9_500) {
+            currentSeat = { ...currentSeat, liquidated: true, markedPnlBps: -10_000, liquidatedAtSlot: 100 + tickAttempt };
+          } else {
+            currentSeat = { ...currentSeat, markedPnlBps: pnl };
+          }
+        }
+        return {
+          receipt: { step: "tick_market", layer: "TEE", signature: `sig-tick-${tickAttempt}`, latencyMs: 35, timestamp: Date.now() } as ActionReceipt,
+          snapshot: makeAtomic(),
+        };
+      },
+    } as unknown as BlindCallClient;
+
+    const ctrl = new GameplaySessionController({
+      client: mockClient,
+      bundle,
+      mode: "guided_ghost",
+      initialPythUsd: 100,
+      playerSideHint: SIDE_SHORT, // Must lock to LONG!
+    });
+
+    // Attempt to seal SHORT 50x -> controller MUST enforce LONG 1000x!
+    await ctrl.sealHand(SIDE_SHORT, 50);
+    expect(sealedCalls).toEqual([{ side: SIDE_LONG, lev: 1000 }]);
+
+    // Tick 1: -3.5 bps (alive)
+    await ctrl.runTickOnce();
+    expect(ctrl.getSnapshot().position?.liquidated).toBe(false);
+    expect(ctrl.getSnapshot().guidedGhost?.stage).toBe("adverse_wick");
+
+    // Tick 2: -14.5 bps FAILS transiently -> curveStep MUST NOT skip past the wick!
+    await ctrl.runTickOnce();
+    expect(ctrl.getSnapshot().telemetry.authoritativeTicksFailed).toBe(1);
+    expect(ctrl.getSnapshot().position?.liquidated).toBe(false);
+
+    // Tick 3: MUST RETRY the exact same -14.5 bps critical wick and liquidate!
+    await ctrl.runTickOnce();
+    expect(submittedTurboPricesE8[2]).toBe(submittedTurboPricesE8[1]); // Retried exact adverse wick price!
+    expect(ctrl.getSnapshot().position?.liquidated).toBe(true);
+    expect(ctrl.getSnapshot().guidedGhost?.stage).toBe("recovery");
+
+    // Advance through remaining recovery ticks (-13.0, -3.5, +6.5) -> reaches bluff_ready!
+    await ctrl.runTickOnce();
+    await ctrl.runTickOnce();
+    await ctrl.runTickOnce();
+    expect(ctrl.getSnapshot().guidedGhost?.stage).toBe("bluff_ready");
+    expect(ctrl.getSnapshot().capabilities.canRaise).toBe(true);
+    expect(ctrl.getSnapshot().telemetry.syncDiscrepanciesDetected).toBe(0);
+    ctrl.stop();
+  });
+
+  test("BlindCallBot stays public-price-only, calls premature raise, and folds reliably after delayed-poll recovery", async () => {
+    const bundle = buildTableBundle(88n, PublicKey.default, PublicKey.default, PublicKey.default);
+    const botActions: string[] = [];
+    let seatAReadAttempted = false;
+    let botTable = mockTable({
+      handStartedAtMs: Date.now() - 1_200,
+      phaseEndsAtMs: Date.now() + 28_800,
+      lastTickAtMs: Date.now(),
+      lastPriceE8: 99_96500000, // -3.5 bps (before wick)
+      pendingRaise: 20 * CHIP_UNIT,
+      raiserSeat: 0,
+    });
+    const botSeat = mockSeat({ seatIdx: 1, side: SIDE_SHORT, leverage: 250 });
+
+    const mockBotClient = {
+      fetchAtomicHandState: async (_b: unknown, seatIdx: 0 | 1) => {
+        if (seatIdx === 0) seatAReadAttempted = true; // Verify bot NEVER touches Seat A!
+        return {
+          slot: 200,
+          fetchedAtMs: Date.now(),
+          table: { ...botTable },
+          seat: { ...botSeat },
+          rivalScan: null,
+        };
+      },
+      call: async () => {
+        botActions.push("call");
+        botTable = { ...botTable, pendingRaise: 0, raiserSeat: 255 };
+        return { step: "call", layer: "TEE", signature: "sig-call", latencyMs: 30, timestamp: Date.now() } as ActionReceipt;
+      },
+      fold: async () => {
+        botActions.push("fold");
+        botTable = { ...botTable, phase: "settling", outcomeCode: "ghostPot", winnerSeat: 0 };
+        return { step: "fold", layer: "TEE", signature: "sig-fold", latencyMs: 30, timestamp: Date.now() } as ActionReceipt;
+      },
+    } as unknown as BlindCallClient;
+
+    const bot = new BlindCallBot(mockBotClient);
+    // Use private step deterministically via start+stop or invoking step directly
+    const runBotStep = () =>
+      (bot as unknown as { step: (b: unknown, t: boolean, cb?: (a: { kind: string }) => void) => Promise<void> }).step(
+        bundle,
+        true
+      );
+    (bot as unknown as { options: { guidedGhostDemo: boolean; guidedRivalSide: number } }).options = {
+      guidedGhostDemo: true,
+      guidedRivalSide: SIDE_SHORT,
+    };
+
+    // 1. Premature raise at -3.5 bps (before wick/recovery): Bot MUST CALL, never fold early!
+    await runBotStep();
+    expect(botActions).toEqual(["call"]);
+    expect(seatAReadAttempted).toBe(false);
+
+    // 2. Delayed bot polling misses -14.5 bps wick completely and wakes up at +6.5 bps (+4.5s elapsed)
+    //    facing Player A's Ghost Bluff Raise -> Bot MUST FOLD reliably!
+    botTable = {
+      ...botTable,
+      handStartedAtMs: Date.now() - 4_500,
+      lastTickAtMs: Date.now(),
+      lastPriceE8: 100_06500000, // +6.5 bps green recovery!
+      pendingRaise: 40 * CHIP_UNIT,
+      raiserSeat: 0,
+    };
+    await runBotStep();
+    expect(botActions).toEqual(["call", "fold"]);
+    expect(seatAReadAttempted).toBe(false);
+    bot.stop();
+  });
+});
+
+describe("Phase 2C — Counter-Flip Observability Telemetry", () => {
+  test("captures scan execution, detection latency, remaining reaction window, flip timing, and trapped/missed classification", async () => {
+    const bundle = buildTableBundle(99n, PublicKey.default, PublicKey.default, PublicKey.default);
+    const events: GameplayDomainEvent[] = [];
+    const scanExecutedAt = Date.now() - 420; // Opponent scanned 420ms ago
+
+    let seatState = mockSeat({
+      sealed: true,
+      side: SIDE_LONG,
+      leverage: 250,
+      flipUsed: false,
+      counterFlipped: false,
+    });
+    const tableState = mockTable({
+      phase: "street1",
+      handStartedAtMs: Date.now() - 8_000,
+      phaseEndsAtMs: Date.now() + 22_000,
+      bScannedAAtMs: scanExecutedAt,
+    });
+
+    const mockClient = {
+      fetchAtomicHandState: async (): Promise<AtomicHandState> => ({
+        slot: 300,
+        fetchedAtMs: Date.now(),
+        table: { ...tableState },
+        seat: { ...seatState },
+        rivalScan: null,
+      }),
+      flipSides: async () => {
+        await new Promise((r) => setTimeout(r, 25));
+        seatState = {
+          ...seatState,
+          side: SIDE_SHORT,
+          flipUsed: true,
+          counterFlipped: true,
+        };
+        return {
+          step: "flip_sides",
+          layer: "TEE",
+          signature: "sig-flip",
+          latencyMs: 25,
+          timestamp: Date.now(),
+        } as ActionReceipt;
+      },
+    } as unknown as BlindCallClient;
+
+    const ctrl = new GameplaySessionController({
+      client: mockClient,
+      bundle,
+      mode: "live",
+      initialPythUsd: 100,
+      enableVisualPythStream: false,
+      onEvent: (ev) => events.push(ev),
+    });
+
+    // Initial atomic sync detects opponent Scan and records detection latency + remaining reaction window
+    await ctrl.start();
+    ctrl.stop();
+    const afterDetect = ctrl.getSnapshot().counterFlipTelemetry;
+    expect(afterDetect.opponentScanExecutedAtMs).toBe(scanExecutedAt);
+    expect(afterDetect.scanDetectedAtMs).not.toBeNull();
+    expect(afterDetect.scanDetectionLatencyMs).toBeGreaterThanOrEqual(400);
+    expect(afterDetect.remainingWindowAtNotificationMs).toBeGreaterThan(2_000);
+    expect(afterDetect.remainingWindowAtNotificationMs).toBeLessThanOrEqual(2_650);
+    expect(afterDetect.classification).toBe("window_open");
+
+    // Human reacts & submits Flip -> verify submission, confirmation & "trapped" classification
+    await ctrl.flipSides();
+    const afterFlip = ctrl.getSnapshot().counterFlipTelemetry;
+    expect(afterFlip.flipSubmittedAtMs).not.toBeNull();
+    expect(afterFlip.humanReactionMs).not.toBeNull();
+    expect(afterFlip.flipConfirmedAtMs).not.toBeNull();
+    expect(afterFlip.flipConfirmLatencyMs).toBeGreaterThanOrEqual(20);
+    expect(afterFlip.totalScanToFlipConfirmMs).toBeGreaterThanOrEqual(420);
+    expect(afterFlip.counterFlipSucceeded).toBe(true);
+    expect(afterFlip.classification).toBe("trapped");
+
+    expect(events.some((e) => e.type === "counter_scanned")).toBe(true);
+    expect(events.some((e) => e.type === "flip_submitted")).toBe(true);
+    expect(events.some((e) => e.type === "flip_confirmed" && e.counterFlipped)).toBe(true);
   });
 });
 

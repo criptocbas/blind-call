@@ -15,6 +15,7 @@ import {
   SIDE_SHORT,
 } from "./constants";
 import {
+  GUIDED_GHOST_LOCKED_SIDE,
   GuidedPublicTapeTracker,
   createGuidedPublicTapeTracker,
   updateGuidedPublicTapeTracker,
@@ -119,19 +120,19 @@ export class BlindCallBot {
       if (!mySeat) return;
 
       // In Guided Ghost Demo, track public Table price trajectory ONLY (never inspects SeatSecretA!)
-      // to ensure the bot NEVER folds prematurely before the adverse wick + recovery has played out.
+      // Handles both direct adverse-wick observation AND delayed-poll missed-wick recovery inference!
       if (this.options.guidedGhostDemo) {
         const expectedPlayerSide: PositionSide =
-          this.options.guidedRivalSide === SIDE_LONG ? SIDE_SHORT : SIDE_LONG;
-        updateGuidedPublicTapeTracker(this.guidedTape, table, expectedPlayerSide);
+          this.options.guidedRivalSide === SIDE_LONG ? SIDE_SHORT : GUIDED_GHOST_LOCKED_SIDE;
+        updateGuidedPublicTapeTracker(this.guidedTape, table, expectedPlayerSide, Date.now());
       }
 
       // 2. React to Player A's pending raise!
       if (table.pendingRaise > 0 && table.raiserSeat === 0) {
         const raiseChips = Math.round(table.pendingRaise / CHIP_UNIT);
-        // In Guided Ghost Demo: ONLY fold once the public tape has completed both the adverse wick
-        // AND green recovery! If a premature raise ever arrived early, CALL instead so the guided
-        // wick -> liquidation -> recovery -> bluff sequence never terminates prematurely as FoldWin.
+        // In Guided Ghost Demo: ONLY fold once the public tape confirms post-wick recovery
+        // (either directly observed wick+recovery OR inferred post-wick recovery under delayed polling).
+        // If a premature raise ever arrived before recovery, CALL instead so the sequence never ends early!
         const shouldFold = this.options.guidedGhostDemo
           ? this.guidedTape.recoverySeenAfterWick
           : this.decideFoldAgainstRaise(table, mySeat.markedPnlBps, mySeat.liquidated, raiseChips);
@@ -153,11 +154,10 @@ export class BlindCallBot {
 
       // In Guided Ghost Demo, let the player experience the transient wick -> recovery -> Ghost Raise cleanly
       if (this.options.guidedGhostDemo) {
-        // Optional Scan during recovery (~23s..12s left, after wick observed) so player feels real
-        // selective-disclosure table tension (bot sees direction ONLY, not liquidation!) before bluffing.
+        // Optional Scan during recovery (~23s..12s left, after wick observed or recovery reached)
         if (
           !this.hasScannedOnce &&
-          this.guidedTape.adverseWickSeen &&
+          (this.guidedTape.adverseWickSeen || this.guidedTape.inferredPostWickRecovery) &&
           table.bScannedAAtMs === 0 &&
           remainingMs <= 23_000 &&
           remainingMs >= 12_000 &&

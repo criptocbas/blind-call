@@ -23,9 +23,11 @@ import {
 } from "./constants";
 import {
   GUIDED_GHOST_LOCKED_LEVERAGE,
+  GUIDED_GHOST_LOCKED_SIDE,
   GuidedGhostStage,
   GuidedGhostState,
   GuidedPublicTapeTracker,
+  advanceGuidedCurveStepOnConfirmedTick,
   createGuidedPublicTapeTracker,
   deriveGuidedGhostState,
   getGuidedGhostCurveBpsV2,
@@ -95,10 +97,43 @@ export interface ActionCapabilities {
   recommendedRaiseChips: number;
   raiseLockedByClock: boolean;
   scanLockedByClock: boolean;
+  lockedSide: PositionSide | null;
   lockedLeverage: LeverageTier | null;
   blockedReasons: Partial<
     Record<"seal" | "raise" | "call" | "fold" | "scan" | "flip", string>
   >;
+}
+
+export type CounterFlipClassification =
+  | "not_scanned"
+  | "window_open"
+  | "trapped"
+  | "missed_window"
+  | "expired_without_flip";
+
+export interface CounterFlipTelemetry {
+  /** Authoritative onchain unix ms timestamp when opponent executed Scan (`bScannedAAtMs` / `aScannedBAtMs`). */
+  opponentScanExecutedAtMs: number | null;
+  /** Local client wall-clock ms when this client first detected the opponent's Scan. */
+  scanDetectedAtMs: number | null;
+  /** Measured detection latency (`scanDetectedAtMs - opponentScanExecutedAtMs`, clamped >= 0). */
+  scanDetectionLatencyMs: number | null;
+  /** Usable Counter-Flip window remaining (ms) at the instant this client detected/notified the Scan. */
+  remainingWindowAtNotificationMs: number | null;
+  /** Local client wall-clock ms when player submitted `flipSides()`. */
+  flipSubmittedAtMs: number | null;
+  /** Human reaction time from Scan notification to Flip submission (`flipSubmittedAtMs - scanDetectedAtMs`). */
+  humanReactionMs: number | null;
+  /** Local client wall-clock ms when `flipSides()` confirmed on TEE. */
+  flipConfirmedAtMs: number | null;
+  /** Onchain TEE execution latency (`flipConfirmedAtMs - flipSubmittedAtMs`). */
+  flipConfirmLatencyMs: number | null;
+  /** Total elapsed ms from opponent Scan execution to Flip confirmation. */
+  totalScanToFlipConfirmMs: number | null;
+  /** Authoritative onchain classification (`SeatSecret.counterFlipped`) once Flip confirms. */
+  counterFlipSucceeded: boolean | null;
+  /** Lifecycle classification for Counter-Flip reaction window analytics. */
+  classification: CounterFlipClassification;
 }
 
 export interface SynchronizedMarketTelemetry extends MarketTelemetry {
@@ -130,6 +165,7 @@ export interface GameplayStateSnapshot {
   capabilities: ActionCapabilities;
   guidedGhost: GuidedGhostState | null;
   telemetry: SynchronizedMarketTelemetry;
+  counterFlipTelemetry: CounterFlipTelemetry;
   chartTicks: ChartTickPoint[];
   latestReceipt: ActionReceipt | null;
   settlement: SettlementProof | null;
@@ -139,12 +175,44 @@ export interface GameplayStateSnapshot {
 
 export type GameplayDomainEvent =
   | { type: "liquidated"; priceUsd: number; slot: number }
-  | { type: "counter_scanned"; remainingMs: number }
+  | {
+      type: "counter_scanned";
+      remainingMs: number;
+      executedAtMs: number;
+      detectedAtMs: number;
+      detectionLatencyMs: number;
+    }
+  | {
+      type: "flip_submitted";
+      submittedAtMs: number;
+      humanReactionMs: number | null;
+    }
+  | {
+      type: "flip_confirmed";
+      confirmedAtMs: number;
+      confirmLatencyMs: number;
+      counterFlipped: boolean;
+      telemetry: CounterFlipTelemetry;
+    }
   | { type: "scan_revealed"; revealedSide: number }
   | { type: "pot_increased"; deltaChips: number; from: "you" | "rival" }
   | { type: "guided_stage_changed"; stage: GuidedGhostStage; cue: string }
   | { type: "settled"; table: TableState; proof: SettlementProof }
   | { type: "error"; message: string };
+
+export const EMPTY_COUNTER_FLIP_TELEMETRY: CounterFlipTelemetry = {
+  opponentScanExecutedAtMs: null,
+  scanDetectedAtMs: null,
+  scanDetectionLatencyMs: null,
+  remainingWindowAtNotificationMs: null,
+  flipSubmittedAtMs: null,
+  humanReactionMs: null,
+  flipConfirmedAtMs: null,
+  flipConfirmLatencyMs: null,
+  totalScanToFlipConfirmMs: null,
+  counterFlipSucceeded: null,
+  classification: "not_scanned",
+};
 
 export const EMPTY_SYNC_TELEMETRY: SynchronizedMarketTelemetry = {
   authoritativeTicksConfirmed: 0,
@@ -231,6 +299,8 @@ export function deriveActionCapabilities(params: {
   const raiseLockedByClock = remainingMs < RAISE_LOCK_REMAINING_MS;
   const scanLockedByClock = remainingMs < SCAN_LOCK_REMAINING_MS;
   const recommendedRaiseChips = Math.min(maxRaiseChips, position?.liquidated ? 40 : 20);
+  const lockedSide: PositionSide | null =
+    mode === "guided_ghost" ? GUIDED_GHOST_LOCKED_SIDE : null;
   const lockedLeverage: LeverageTier | null =
     mode === "guided_ghost" ? GUIDED_GHOST_LOCKED_LEVERAGE : null;
 
@@ -303,6 +373,7 @@ export function deriveActionCapabilities(params: {
     recommendedRaiseChips,
     raiseLockedByClock,
     scanLockedByClock,
+    lockedSide,
     lockedLeverage,
     blockedReasons,
   };
@@ -373,6 +444,14 @@ export class GameplaySessionController {
   private counterScanEmitted = false;
   private lastGuidedStage: GuidedGhostStage | null = null;
   private guidedTape: GuidedPublicTapeTracker = createGuidedPublicTapeTracker();
+  private counterFlipAcc = {
+    opponentScanExecutedAtMs: null as number | null,
+    scanDetectedAtMs: null as number | null,
+    remainingWindowAtNotificationMs: null as number | null,
+    flipSubmittedAtMs: null as number | null,
+    flipConfirmedAtMs: null as number | null,
+    counterFlipSucceeded: null as boolean | null,
+  };
 
   private telemetryAcc = {
     confirmed: 0,
@@ -401,7 +480,10 @@ export class GameplaySessionController {
     this.visualPythPollMs = config.visualPythPollMs ?? 450;
     this.enableVisualPythStream = config.enableVisualPythStream ?? !this.isTurboOnchain;
     this.curveIndex = config.curveIndex ?? 0;
-    this.playerSideHint = config.playerSideHint ?? SIDE_LONG;
+    this.playerSideHint =
+      config.mode === "guided_ghost"
+        ? GUIDED_GHOST_LOCKED_SIDE
+        : config.playerSideHint ?? SIDE_LONG;
     this.onReceipt = config.onReceipt;
     this.onEvent = config.onEvent;
 
@@ -433,8 +515,14 @@ export class GameplaySessionController {
   }
 
   public setPlayerSideHint(side: PositionSide): void {
-    this.playerSideHint = side;
+    this.playerSideHint =
+      this.mode === "guided_ghost" ? GUIDED_GHOST_LOCKED_SIDE : side;
     this.emitSnapshot(Date.now());
+  }
+
+  /** Executes a single tick loop cycle on demand (useful for deterministic testing). */
+  public async runTickOnce(): Promise<void> {
+    await this.tickLoopStep();
   }
 
   public async start(): Promise<GameplayStateSnapshot> {
@@ -473,16 +561,18 @@ export class GameplaySessionController {
     requestedLeverage: LeverageTier
   ): Promise<GameplayStateSnapshot> {
     if (this.actionBusy) return this.currentSnapshot;
+    const effectiveSide: PositionSide =
+      this.mode === "guided_ghost" ? GUIDED_GHOST_LOCKED_SIDE : side;
     const effectiveLeverage: LeverageTier =
       this.mode === "guided_ghost" ? GUIDED_GHOST_LOCKED_LEVERAGE : requestedLeverage;
-    this.playerSideHint = side;
+    this.playerSideHint = effectiveSide;
     this.actionBusy = true;
     this.emitSnapshot(Date.now());
     try {
       const receipt = await this.client.sealHand(
         this.bundle,
         this.seatIdx,
-        side,
+        effectiveSide,
         effectiveLeverage,
         this.isTurboOnchain
       );
@@ -591,15 +681,39 @@ export class GameplaySessionController {
     }
     if (this.actionBusy) return this.currentSnapshot;
     this.actionBusy = true;
-    this.emitSnapshot(Date.now());
+    const submittedAtMs = Date.now();
+    this.counterFlipAcc.flipSubmittedAtMs = submittedAtMs;
+    const humanReactionMs =
+      this.counterFlipAcc.scanDetectedAtMs !== null
+        ? Math.max(0, submittedAtMs - this.counterFlipAcc.scanDetectedAtMs)
+        : null;
+    this.onEvent?.({
+      type: "flip_submitted",
+      submittedAtMs,
+      humanReactionMs,
+    });
+    this.emitSnapshot(submittedAtMs);
     try {
       const receipt = await this.client.flipSides(
         this.bundle,
         this.seatIdx,
         this.isTurboOnchain
       );
+      const confirmedAtMs = Date.now();
+      this.counterFlipAcc.flipConfirmedAtMs = confirmedAtMs;
       this.recordReceipt(receipt);
-      return await this.syncAtomic("action");
+      const snap = await this.syncAtomic("action");
+      const counterFlipped = Boolean(snap.position?.counterFlipped);
+      this.counterFlipAcc.counterFlipSucceeded = counterFlipped;
+      const updatedSnap = this.emitSnapshot(confirmedAtMs);
+      this.onEvent?.({
+        type: "flip_confirmed",
+        confirmedAtMs,
+        confirmLatencyMs: Math.max(0, confirmedAtMs - submittedAtMs),
+        counterFlipped,
+        telemetry: updatedSnap.counterFlipTelemetry,
+      });
+      return updatedSnap;
     } finally {
       this.actionBusy = false;
       this.emitSnapshot(Date.now());
@@ -663,16 +777,32 @@ export class GameplaySessionController {
         this.seatIdx === 0 ? atomic.table.bScannedAAtMs : atomic.table.aScannedBAtMs;
       if (oppScannedMeAtMs > 0 && !this.counterScanEmitted) {
         this.counterScanEmitted = true;
-        const rem = Math.max(0, COUNTER_FLIP_WINDOW_MS - (atomic.fetchedAtMs - oppScannedMeAtMs));
-        this.onEvent?.({ type: "counter_scanned", remainingMs: rem });
+        const detectedAtMs = atomic.fetchedAtMs;
+        const detectionLatencyMs = Math.max(0, detectedAtMs - oppScannedMeAtMs);
+        const rem = Math.max(0, COUNTER_FLIP_WINDOW_MS - (detectedAtMs - oppScannedMeAtMs));
+        this.counterFlipAcc.opponentScanExecutedAtMs = oppScannedMeAtMs;
+        this.counterFlipAcc.scanDetectedAtMs = detectedAtMs;
+        this.counterFlipAcc.remainingWindowAtNotificationMs = rem;
+        this.onEvent?.({
+          type: "counter_scanned",
+          remainingMs: rem,
+          executedAtMs: oppScannedMeAtMs,
+          detectedAtMs,
+          detectionLatencyMs,
+        });
       }
 
       if (this.mode === "guided_ghost") {
         const effectiveSide: PositionSide =
           atomic.seat?.sealed && (atomic.seat.side === SIDE_LONG || atomic.seat.side === SIDE_SHORT)
             ? (atomic.seat.side as PositionSide)
-            : this.playerSideHint;
-        updateGuidedPublicTapeTracker(this.guidedTape, atomic.table, effectiveSide);
+            : GUIDED_GHOST_LOCKED_SIDE;
+        updateGuidedPublicTapeTracker(
+          this.guidedTape,
+          atomic.table,
+          effectiveSide,
+          atomic.fetchedAtMs
+        );
       }
     }
 
@@ -807,17 +937,18 @@ export class GameplaySessionController {
         now < curTable.phaseEndsAtMs - 350
       ) {
         let nextTurboE8: bigint | undefined;
+        let activeCurveLen = 0;
         if (this.isTurboOnchain) {
           const activeCurve =
             this.mode === "guided_ghost"
               ? getGuidedGhostCurveBpsV2(
                   (this.seat?.sealed && (this.seat.side === SIDE_LONG || this.seat.side === SIDE_SHORT)
                     ? this.seat.side
-                    : this.playerSideHint) as PositionSide
+                    : GUIDED_GHOST_LOCKED_SIDE) as PositionSide
                 )
               : TURBO_REPLAY_CURVES_BPS[this.curveIndex % TURBO_REPLAY_CURVES_BPS.length];
+          activeCurveLen = activeCurve.length;
           const bps = activeCurve[Math.min(this.curveStep, activeCurve.length - 1)];
-          this.curveStep++;
           const jitter = this.mode === "guided_ghost" ? 0 : (Math.random() - 0.5) * 0.6;
           nextTurboE8 = BigInt(
             Math.round(Number(this.baseAnchorE8) * (1 + (bps + jitter) / 10_000))
@@ -835,6 +966,21 @@ export class GameplaySessionController {
             { includeRivalScan }
           );
           this.recordReceipt(receipt);
+
+          // CRITICAL: Advance curveStep ONLY AFTER confirmed authoritative tick submission!
+          // In Guided Ghost mode, never advance past the critical adverse wick until onchain
+          // `snapshot.seat.liquidated === true` is confirmed!
+          if (this.isTurboOnchain) {
+            if (this.mode === "guided_ghost") {
+              this.curveStep = advanceGuidedCurveStepOnConfirmedTick({
+                currentStep: this.curveStep,
+                seatLiquidated: Boolean(snapshot.seat?.liquidated),
+                curveLength: activeCurveLen,
+              });
+            } else {
+              this.curveStep = Math.min(this.curveStep + 1, Math.max(0, activeCurveLen - 1));
+            }
+          }
 
           const tsNow = snapshot.fetchedAtMs;
           if (this.telemetryAcc.lastAuthTs > 0) {
@@ -965,6 +1111,62 @@ export class GameplaySessionController {
     };
   }
 
+  private buildCounterFlipTelemetry(
+    nowMs: number,
+    position: SynchronizedPositionState | null
+  ): CounterFlipTelemetry {
+    const acc = this.counterFlipAcc;
+    const executedAt = acc.opponentScanExecutedAtMs;
+    const detectedAt = acc.scanDetectedAtMs;
+    const submittedAt = acc.flipSubmittedAtMs;
+    const confirmedAt = acc.flipConfirmedAtMs;
+    const succeeded =
+      acc.counterFlipSucceeded !== null
+        ? acc.counterFlipSucceeded
+        : position?.flipUsed && executedAt !== null
+          ? position.counterFlipped
+          : null;
+
+    let classification: CounterFlipClassification = "not_scanned";
+    if (executedAt !== null) {
+      if (succeeded === true) {
+        classification = "trapped";
+      } else if (succeeded === false) {
+        classification = "missed_window";
+      } else if (nowMs - executedAt <= COUNTER_FLIP_WINDOW_MS) {
+        classification = "window_open";
+      } else {
+        classification = "expired_without_flip";
+      }
+    }
+
+    return {
+      opponentScanExecutedAtMs: executedAt,
+      scanDetectedAtMs: detectedAt,
+      scanDetectionLatencyMs:
+        executedAt !== null && detectedAt !== null
+          ? Math.max(0, detectedAt - executedAt)
+          : null,
+      remainingWindowAtNotificationMs: acc.remainingWindowAtNotificationMs,
+      flipSubmittedAtMs: submittedAt,
+      humanReactionMs:
+        detectedAt !== null && submittedAt !== null
+          ? Math.max(0, submittedAt - detectedAt)
+          : null,
+      flipConfirmedAtMs: confirmedAt,
+      flipConfirmLatencyMs:
+        submittedAt !== null && confirmedAt !== null
+          ? Math.max(0, confirmedAt - submittedAt)
+          : null,
+      totalScanToFlipConfirmMs:
+        executedAt !== null && confirmedAt !== null
+          ? Math.max(0, confirmedAt - executedAt)
+          : null,
+      counterFlipSucceeded: succeeded,
+      classification,
+    };
+  }
+
   private buildSnapshot(nowMs: number): GameplayStateSnapshot {
     const remainingMs =
       this.table && this.table.phaseEndsAtMs > 0
@@ -1042,6 +1244,7 @@ export class GameplaySessionController {
       capabilities,
       guidedGhost,
       telemetry: this.buildTelemetry(),
+      counterFlipTelemetry: this.buildCounterFlipTelemetry(nowMs, position),
       chartTicks: this.chartTicks,
       latestReceipt: this.latestReceipt,
       settlement: this.settlement,
