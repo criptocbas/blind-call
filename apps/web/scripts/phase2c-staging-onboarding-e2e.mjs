@@ -171,10 +171,16 @@ async function main() {
   assert(health.programDeployed === true, "Program not marked deployed on Devnet");
   assert(health.teeReachable === true, "TEE not reachable");
   assert(health.pythFeedFresh === true, "Pyth feed not fresh");
-  assert(health.sponsorBalanceSol >= 1.0, `Sponsor SOL too low: ${health.sponsorBalanceSol}`);
+  assert(
+    health.estimatedSessionsRemaining >= 2,
+    `Insufficient sponsor session capacity: ${health.estimatedSessionsRemaining} (${health.sponsorBalanceSol} SOL)`
+  );
   console.log("✅ /api/health & security headers verified:", {
     sponsorBalanceSol: health.sponsorBalanceSol,
+    fundingProfile: health.fundingProfile,
+    estimatedSolPerSession: health.estimatedSolPerSession,
     estimatedSessionsRemaining: health.estimatedSessionsRemaining,
+    capacityStatus: health.capacityStatus,
     rpcLatencyMs: health.rpcLatencyMs,
     pythPriceUsd: health.pythPriceUsd,
     demoMint: health.demoMint,

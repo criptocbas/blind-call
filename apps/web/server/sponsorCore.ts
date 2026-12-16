@@ -37,8 +37,69 @@ const INITIAL_DEMO_CHIPS = 2_000_000_000; // 2,000 Demo USDC (6 dec) -> supports
 const RATE_LIMIT_WINDOW_MS = Number(process.env.SPONSOR_RATE_WINDOW_MS || 60_000);
 const RATE_LIMIT_MAX_REQ = Number(process.env.SPONSOR_RATE_LIMIT_MAX || 12);
 const MAX_DAILY_SPONSOR_SESSIONS = Number(process.env.MAX_DAILY_SPONSOR_SESSIONS || 500);
-const ESTIMATED_SOL_PER_SESSION = 0.89; // 0.45 + 0.30 + 0.025 + 0.025 + 0.04 + 0.04 + rent/fees
+const ATA_PAIR_AND_FEE_LAMPORTS = 4_085_000; // 2x SPL ATA rent (2,039,280 each) + ~5k L1 tx fee
 const STARTED_AT_MS = Date.now();
+
+export type SponsorFundingProfileName = "compact" | "standard" | "extended";
+
+export interface SponsorAllocationProfile {
+  name: SponsorFundingProfileName;
+  targetHandsPerSession: number;
+  authALamports: number;
+  authBLamports: number;
+  burnerALamports: number;
+  burnerBLamports: number;
+  escrowALamports: number;
+  escrowBLamports: number;
+  estimatedTotalSol: number;
+}
+
+const FUNDING_PROFILES: Record<SponsorFundingProfileName, SponsorAllocationProfile> = {
+  // Minimum reliable 2-hand public demo profile (~0.115 SOL/session -> 7.7x capacity vs 0.89 SOL!)
+  compact: {
+    name: "compact",
+    targetHandsPerSession: 2,
+    authALamports: 60_000_000,
+    authBLamports: 35_000_000,
+    burnerALamports: 3_000_000,
+    burnerBLamports: 3_000_000,
+    escrowALamports: 5_000_000,
+    escrowBLamports: 5_000_000,
+    estimatedTotalSol: Number(((60e6 + 35e6 + 3e6 + 3e6 + 5e6 + 5e6 + ATA_PAIR_AND_FEE_LAMPORTS) / 1e9).toFixed(4)),
+  },
+  // Default public staging profile: comfortably supports 5+ consecutive hands (~0.240 SOL/session -> 3.7x capacity!)
+  standard: {
+    name: "standard",
+    targetHandsPerSession: 5,
+    authALamports: 130_000_000,
+    authBLamports: 80_000_000,
+    burnerALamports: 5_000_000,
+    burnerBLamports: 5_000_000,
+    escrowALamports: 8_000_000,
+    escrowBLamports: 8_000_000,
+    estimatedTotalSol: Number(((130e6 + 80e6 + 5e6 + 5e6 + 8e6 + 8e6 + ATA_PAIR_AND_FEE_LAMPORTS) / 1e9).toFixed(4)),
+  },
+  // Extended soak/regression profile: 15+ consecutive hands (~0.614 SOL/session)
+  extended: {
+    name: "extended",
+    targetHandsPerSession: 15,
+    authALamports: 340_000_000,
+    authBLamports: 220_000_000,
+    burnerALamports: 10_000_000,
+    burnerBLamports: 10_000_000,
+    escrowALamports: 15_000_000,
+    escrowBLamports: 15_000_000,
+    estimatedTotalSol: Number(((340e6 + 220e6 + 10e6 + 10e6 + 15e6 + 15e6 + ATA_PAIR_AND_FEE_LAMPORTS) / 1e9).toFixed(4)),
+  },
+};
+
+export function getActiveFundingProfile(): SponsorAllocationProfile {
+  const raw = (process.env.SPONSOR_FUNDING_PROFILE || "standard").trim().toLowerCase();
+  if (raw === "compact" || raw === "extended" || raw === "standard") {
+    return FUNDING_PROFILES[raw];
+  }
+  return FUNDING_PROFILES.standard;
+}
 
 let cachedMint: PublicKey | null = null;
 let mintInitPromise: Promise<PublicKey> | null = null;
@@ -81,6 +142,8 @@ export interface SponsorResult {
   fundSig: string;
   initialChips: number;
   sponsorMode: "standalone" | "vercel" | "vite-dev";
+  fundingProfile: SponsorFundingProfileName;
+  allocatedSol: number;
   timings: {
     mintInitMs: number;
     atomicFundAndMintMs: number;
@@ -91,6 +154,7 @@ export interface SponsorResult {
 
 export interface SponsorHealthReport {
   ok: boolean;
+  capacityStatus: "healthy" | "low" | "critical";
   cluster: string;
   rpcEndpointType: "custom" | "public-devnet";
   rpcLatencyMs: number;
@@ -98,7 +162,15 @@ export interface SponsorHealthReport {
   programDeployed: boolean;
   sponsorPubkey: string;
   sponsorBalanceSol: number;
+  fundingProfile: SponsorFundingProfileName;
+  targetHandsPerSession: number;
+  estimatedSolPerSession: number;
   estimatedSessionsRemaining: number;
+  recommendedFundingSol: {
+    for20Sessions: number;
+    for50Sessions: number;
+    for100Sessions: number;
+  };
   demoMint: string | null;
   teeEndpoint: string;
   teeReachable: boolean;
@@ -220,16 +292,29 @@ export async function getSponsorHealth(): Promise<SponsorHealthReport> {
     }
   }
 
+  const profile = getActiveFundingProfile();
+  const estimatedSessionsRemaining = Math.max(
+    0,
+    Math.floor(sponsorBalanceSol / profile.estimatedTotalSol)
+  );
+  const capacityStatus: "healthy" | "low" | "critical" =
+    estimatedSessionsRemaining >= 10
+      ? "healthy"
+      : estimatedSessionsRemaining >= 2
+        ? "low"
+        : "critical";
+
   const today = currentUtcDayKey();
   const usedToday = dailyBudget.dayKey === today ? dailyBudget.used : 0;
   const ok =
-    lamports >= 1_000_000_000 &&
+    estimatedSessionsRemaining >= 2 &&
     programDeployed &&
     teeReachable &&
     usedToday < MAX_DAILY_SPONSOR_SESSIONS;
 
   return {
     ok,
+    capacityStatus,
     cluster: "solana-devnet",
     rpcEndpointType:
       process.env.SOLANA_DEVNET_RPC && !DEVNET_RPC.includes("api.devnet.solana.com")
@@ -240,10 +325,15 @@ export async function getSponsorHealth(): Promise<SponsorHealthReport> {
     programDeployed,
     sponsorPubkey: sponsor.publicKey.toBase58(),
     sponsorBalanceSol,
-    estimatedSessionsRemaining: Math.max(
-      0,
-      Math.floor(sponsorBalanceSol / ESTIMATED_SOL_PER_SESSION)
-    ),
+    fundingProfile: profile.name,
+    targetHandsPerSession: profile.targetHandsPerSession,
+    estimatedSolPerSession: profile.estimatedTotalSol,
+    estimatedSessionsRemaining,
+    recommendedFundingSol: {
+      for20Sessions: Number((profile.estimatedTotalSol * 20 * 1.1).toFixed(2)),
+      for50Sessions: Number((profile.estimatedTotalSol * 50 * 1.1).toFixed(2)),
+      for100Sessions: Number((profile.estimatedTotalSol * 100 * 1.1).toFixed(2)),
+    },
     demoMint: cachedMint?.toBase58() ?? process.env.BLIND_CALL_DEMO_MINT ?? null,
     teeEndpoint: TEE_HTTP,
     teeReachable,
@@ -314,30 +404,31 @@ export async function executeSponsorSession(
   const escrowA = escrowPdaFromEscrowAuthority(burnerA);
   const escrowB = escrowPdaFromEscrowAuthority(burnerB);
 
+  const profile = getActiveFundingProfile();
   const tTxStart = performance.now();
   const atomicSponsorTx = new Transaction().add(
     SystemProgram.transfer({
       fromPubkey: sponsor.publicKey,
       toPubkey: authA,
-      lamports: 450_000_000,
+      lamports: profile.authALamports,
     }),
     SystemProgram.transfer({
       fromPubkey: sponsor.publicKey,
       toPubkey: authB,
-      lamports: 300_000_000,
+      lamports: profile.authBLamports,
     }),
     SystemProgram.transfer({
       fromPubkey: sponsor.publicKey,
       toPubkey: burnerA,
-      lamports: 25_000_000,
+      lamports: profile.burnerALamports,
     }),
     SystemProgram.transfer({
       fromPubkey: sponsor.publicKey,
       toPubkey: burnerB,
-      lamports: 25_000_000,
+      lamports: profile.burnerBLamports,
     }),
-    createTopUpEscrowInstruction(escrowA, burnerA, sponsor.publicKey, 40_000_000),
-    createTopUpEscrowInstruction(escrowB, burnerB, sponsor.publicKey, 40_000_000),
+    createTopUpEscrowInstruction(escrowA, burnerA, sponsor.publicKey, profile.escrowALamports),
+    createTopUpEscrowInstruction(escrowB, burnerB, sponsor.publicKey, profile.escrowBLamports),
     createAssociatedTokenAccountIdempotentInstruction(
       sponsor.publicKey,
       ataA,
@@ -367,6 +458,8 @@ export async function executeSponsorSession(
     fundSig,
     initialChips: INITIAL_DEMO_CHIPS,
     sponsorMode,
+    fundingProfile: profile.name,
+    allocatedSol: profile.estimatedTotalSol,
     timings: {
       mintInitMs,
       atomicFundAndMintMs,

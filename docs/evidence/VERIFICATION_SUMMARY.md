@@ -14,13 +14,13 @@
 ## 1. Local Verification Suites — Rust Math, LiteSVM SBF & SDK Unit Tests
 
 - **Reproduce:** `bun run test:math && bun run test:litesvm && bun run test:sdk && bun run build:web`
-- **Result:** **30 / 30 passed** (`4/4` Rust math unit tests in `0.00s`, `16/16` LiteSVM SBF integration tests in `3.26s`, `10/10` TypeScript SDK unit tests / `57` assertions in `0.30s`, `0` compiler warnings, clean `tsc -b && vite build`).
+- **Result:** **34 / 34 passed** (`4/4` Rust math unit tests in `0.00s`, `16/16` LiteSVM SBF integration tests in `3.29s`, `14/14` TypeScript SDK unit tests / `106` assertions in `0.60s`, `0` compiler warnings, clean `tsc -b && vite build`).
 
 | Suite | Coverage & Phase 2C Additions |
 | :--- | :--- |
 | **Rust Math (`4/4`)** | Exact sub-bps `1000x` precision, all 3 leverage liquidation boundaries (`50x`, `250x`, `1000x`), post-Flip cumulative headroom, irreversible Silent Liquidation. |
 | **LiteSVM SBF (`16/16`)** | All 8 terminal `OutcomeCode`s, `Preparing -> Sealing` readiness, exact SPL conservation & double-settle idempotency, strict oracle validation, **Phase 2C `test_15` strict expiration closing-price invariance across `+0s`, `+1s`, `+4s`, `+25s`, and `+60s` stale-oracle delays (both final-3s tick and early-15s tick, Live + Turbo)**, and **Phase 2C `test_16` immediate 2nd-sealer `entry_price_e8`/`liq_price_e8` initialization & near-expiry flip delay-invariance**. |
-| **SDK Unit Tests (`10/10`, `57` asserts)** | Exact BigInt fixed-point parity with Rust, `verifyPositionSync` catching stale Phase 2B lag & verifying synchronized Ghost persistence, Guided Ghost 6-beat anti-premature-completion gates, unconstrained competitive `live`/`turbo` preservation, and Crockford Base32 + CRC-8 PvP table code round-trips & reconnect storage. |
+| **SDK Unit Tests (`14/14`, `106` asserts)** | Exact BigInt fixed-point parity with Rust, `verifyPositionSync` catching stale Phase 2B lag & verifying synchronized Ghost persistence, Guided Ghost 6-beat anti-premature-completion gates, **locked introductory `LONG 1000X`**, **missed critical adverse-wick sample recovery**, **failed tick retry pinning at adverse wick**, **delayed public-price-only bot polling**, unconstrained competitive `live`/`turbo` preservation, **Counter-Flip observability telemetry (`opponentScanExecutedAtMs` -> `flipConfirmedAtMs` + `trapped` classification)**, and Crockford Base32 + CRC-8 PvP table code round-trips & reconnect storage. |
 
 ---
 
@@ -76,20 +76,20 @@ Executed `2026-12-16` via `bun run test:phase2c-devnet` against the deployed Pha
 
 ---
 
-## 4. Fresh-Browser Standalone Staging Verification (`phase2c-staging-onboarding.json`)
+## 4. Clean Docker Build & Fresh-Browser Staging Verification (`phase2c-staging-onboarding.json`)
 
-Executed `2026-12-16` via `PORT=8787 bun run start:staging` + `bun run test:phase2c-staging`:
+Executed `2026-12-16` against a **clean `--no-cache` multi-stage Docker container** (`docker build --no-cache -t blind-call-staging:phase2c .`, copying `/app/node_modules`, `/app/packages/sdk`, and `/app/apps/web/node_modules`) running on port `18787` with `SPONSOR_FUNDING_PROFILE=standard` (`0.2401 SOL`/session, measured **`0.2382 SOL`** actual sponsor spend per fresh session — **`-73.2%`** vs Phase 2B's `0.89 SOL`!):
 
-- `GET /api/health` verified `200 OK`, `runtime: "standalone-staging"`, `programDeployed: true`, `teeReachable: true`, `pythFeedFresh: true` (`$55.9427`), `rpcLatencyMs: 283`, pre-warmed `demoMint: 2WDZcQiS8v622i3mca8GzcKXSwpxYiAA59kHw3jiZydw`, and `X-Content-Type-Options: nosniff` + `X-Frame-Options: DENY`.
+- Container started cleanly with `0` module errors and pre-warmed Demo USDC mint `FTYJ1NEAJJwoU7vCB4e244T3Pfr4kRu83oSJuKdRbNjY`.
+- `GET /api/health` verified `200 OK`, `runtime: "standalone-staging"`, `fundingProfile: "standard"`, `estimatedSolPerSession: 0.2401`, `capacityStatus: "low"`, `programDeployed: true`, `teeReachable: true`, `pythFeedFresh: true` (`$55.2417`), `rpcLatencyMs: 83`, and `X-Content-Type-Options: nosniff` + `X-Frame-Options: DENY`.
 - Malformed `POST /api/sponsor-session` payload returned clean `400 Bad Request`.
-- **Fresh Desktop (`1366×860`):** `GHOST POT VICTORY` (`+$10 NET PROFIT`), `timeToPlayableHandMs: 5,375ms`, L1 tx [`TX2134h5...6PoKwfsE`](https://solscan.io/tx/TX2134h5aLXszu7RByiDHozbA6wBNdgKJ2tqHcRZjDm6PsCsv7DUPdoANmhdoj3ET6Xq62G8WnNcshx6PoKwfsE?cluster=devnet) (slot `533597257`, `txVersion: 1`, `err: null`).
-- **Fresh Mobile (`390×844`):** `GHOST POT VICTORY` (`+$15 NET PROFIT`), `timeToPlayableHandMs: 5,362ms`, L1 tx [`3RtoYh8p...4iuAzFL8`](https://solscan.io/tx/3RtoYh8pPGepybKnivDUVVBVoZUq6JxthMH2xhdKmdioQFzX4ndCkHmeHBzw6u3aMQfSNaoT2U6Z8nzZ4iuAzFL8?cluster=devnet) (slot `533597344`, `txVersion: 1`, `err: null`).
+- **Fresh Desktop (`1366×860`) via Docker:** `GHOST POT VICTORY` (`+$15 NET PROFIT`), `timeToPlayableHandMs: 6,493ms`, `totalHandMs: 19,256ms`, `0` errors/popups/dialogs/overflow, L1 tx [`rrX1Buj8...7yVrfccfD`](https://solscan.io/tx/rrX1Buj88X1i5ceadW6jY4gwbSuu2YKKKrEjfqWwKFuz8bj5HDyvbuQj78ryiunC5iRU8HbqwGBnyp7yVrfccfD?cluster=devnet) (slot `533617323`, `txVersion: 1`, `err: null`).
+- **Fresh Mobile (`390×844`) via Docker:** `GHOST POT VICTORY` (`+$15 NET PROFIT`), `timeToPlayableHandMs: 5,363ms`, `totalHandMs: 18,601ms`, `0` errors/popups/dialogs/overflow, L1 tx [`2z2uLc8w...ug8jCNvhJ`](https://solscan.io/tx/2z2uLc8ww5RqwbA3rCMw2K6AWfSkXr48wQVEYNhK69JCF7AR8f1KULWhcHXjGTsQyjTHdwFN5pv4qQMug8jCNvhJ?cluster=devnet) (slot `533617410`, `txVersion: 1`, `err: null`).
 
 ---
 
 ## 5. Outstanding Engineering Items & Recommendations
 
-1. **Astra Integration Milestone:** Wire Astra's `creative/ghost` frontend to `GameplaySessionController` using [ASTRA_SDK_INTEGRATION_CONTRACT.md](../ASTRA_SDK_INTEGRATION_CONTRACT.md) to eliminate the remaining legacy `App.tsx` polling loop and enable the Guided Ghost HUD lock cues in production UI.
-2. **External Staging Provisioning:** Provision dedicated `SOLANA_DEVNET_RPC` (Helius/QuickNode), funded Devnet-only `DEVNET_SPONSOR_SECRET_JSON`, and pinned `BLIND_CALL_DEMO_MINT` on the target public host (Fly.io/Railway/Vercel). Also top up the local Devnet test keypair (`CbRBA...`, currently `~0.76 SOL`) before running further multi-hand Devnet suites.
-3. **Phase 3 Multiplayer PvP Implementation:** Execute the 3-stage plan in [MULTIPLAYER_PVP_PLAN.md](../MULTIPLAYER_PVP_PLAN.md) (`POST /api/sponsor-seat`, `createPvpTable`/`joinAndDelegatePvpTable`/`rehydratePvpTable`, and dual-browser Playwright PvP E2E).
-4. **Bundle Splitting (Low Priority):** Vite reports `index-*.js` at `~1.2 MB` (`359 KB` gzipped, mostly `@solana/web3.js` + `@anchor-lang/core` + DCAP WASM). Adding `manualChunks` in `vite.config.ts` during the integration milestone can improve initial landing FCP further.
+1. **Astra Integration Milestone:** Wire Astra's `creative/ghost` frontend to `GameplaySessionController` using [ASTRA_SDK_INTEGRATION_CONTRACT.md](../ASTRA_SDK_INTEGRATION_CONTRACT.md), honoring `capabilities.lockedSide`/`lockedLeverage` for the introductory `LONG 1000X` guided hand and logging `snapshot.counterFlipTelemetry` to measure empirical human Counter-Flip reaction windows post-integration.
+2. **Devnet Funding Dependency (Action Required Before Additional Live Runs):** The local Devnet CLI keypair (`CbRBAijxZrSre8TZWX1VWeEJSsD4Z2foEpsn1rbAJCdZ`) currently has **`0.3015 SOL`** remaining after Phase 2C Devnet + Docker staging verification runs (`1` `standard` / `2` `compact` sessions left). Top up via Devnet faucet before running additional live Devnet suites, and provision `15–30 Devnet SOL` + dedicated `SOLANA_DEVNET_RPC` + pinned `BLIND_CALL_DEMO_MINT` for public staging (see [DEPLOYMENT.md](../DEPLOYMENT.md)).
+3. **Phase 3 Account Rent Recovery & Multiplayer PvP:** After the combined frontend + engineering milestone passes regression, implement `close_settled_table` (reclaiming `~0.030 SOL`/hand -> `~0.0002 SOL` net steady-state cost) and execute the 2-human PvP plan in [MULTIPLAYER_PVP_PLAN.md](../MULTIPLAYER_PVP_PLAN.md).
