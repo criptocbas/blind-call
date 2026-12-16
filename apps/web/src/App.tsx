@@ -351,7 +351,14 @@ export function App() {
 
   async function handleReconcileSettlement() {
     const engine = controller.current;
-    if (!engine?.getSnapshot().settlementError || reconciling) return;
+    const snap = engine?.getSnapshot();
+    const canRecover = Boolean(
+      snap &&
+        (snap.settlementError ||
+          snap.health?.recoveryAvailable ||
+          (snap.stage === "live" && snap.table && snap.table.phaseEndsAtMs > 0 && Date.now() >= snap.table.phaseEndsAtMs))
+    );
+    if (!engine || !canRecover || reconciling) return;
     setReconciling(true);
     try {
       await engine.reconcileSettlement();
@@ -625,8 +632,21 @@ export function App() {
             ) : null}
             {delayed ? (
               <div role="status" className="intel" data-testid="sync-delayed">
-                <b>TABLE UPDATE DELAYED</b>
-                <span>Showing the last confirmed hand. Keep this tab open.</span>
+                <b>{remainingMs === 0 ? "HAND EXPIRED — SETTLEMENT DELAYED" : "TABLE UPDATE DELAYED"}</b>
+                <span>
+                  {snapshot?.health?.stallReason ?? "Showing the last confirmed hand. Keep this tab open."}
+                </span>
+                {(remainingMs === 0 || snapshot?.health?.recoveryAvailable) && (
+                  <button
+                    type="button"
+                    data-testid="recover-expired-hand-btn"
+                    disabled={reconciling}
+                    onClick={() => void handleReconcileSettlement()}
+                    className="ml-2 px-2.5 py-1 rounded bg-pot text-void font-mono text-[10px] font-bold uppercase cursor-pointer disabled:opacity-50"
+                  >
+                    {reconciling ? "RECOVERING..." : "RECOVER / SETTLE"}
+                  </button>
+                )}
               </div>
             ) : stage === "live" && mySeat?.liquidated ? (
               <div className="bluff" role="status" data-testid="ghost-banner">

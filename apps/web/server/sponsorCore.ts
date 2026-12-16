@@ -55,41 +55,46 @@ export interface SponsorAllocationProfile {
 }
 
 const FUNDING_PROFILES: Record<SponsorFundingProfileName, SponsorAllocationProfile> = {
-  // Minimum reliable 2-hand public demo profile (~0.115 SOL/session -> 7.7x capacity vs 0.89 SOL!)
+  // Empirically measured Devnet L1 cost per hand (create_table + join_table + 6x delegate_pda):
+  //   authorityA ≈ 31.70M lamports (0.03170 SOL/hand)
+  //   authorityB ≈ 11.21M lamports (0.01121 SOL/hand)
+  // Each profile includes ~12-18% headroom above its guaranteed minimum hand count.
+
+  // Minimum 2 completed hands (~0.1191 SOL/session)
   compact: {
     name: "compact",
     targetHandsPerSession: 2,
-    authALamports: 60_000_000,
-    authBLamports: 35_000_000,
-    burnerALamports: 3_000_000,
-    burnerBLamports: 3_000_000,
-    escrowALamports: 5_000_000,
-    escrowBLamports: 5_000_000,
-    estimatedTotalSol: Number(((60e6 + 35e6 + 3e6 + 3e6 + 5e6 + 5e6 + ATA_PAIR_AND_FEE_LAMPORTS) / 1e9).toFixed(4)),
+    authALamports: 75_000_000,
+    authBLamports: 28_000_000,
+    burnerALamports: 2_000_000,
+    burnerBLamports: 2_000_000,
+    escrowALamports: 4_000_000,
+    escrowBLamports: 4_000_000,
+    estimatedTotalSol: Number(((75e6 + 28e6 + 2e6 + 2e6 + 4e6 + 4e6 + ATA_PAIR_AND_FEE_LAMPORTS) / 1e9).toFixed(4)),
   },
-  // Default public staging profile: comfortably supports 5+ consecutive hands (~0.240 SOL/session -> 3.7x capacity!)
+  // Minimum 5 completed hands (~0.2701 SOL/session — resolves 5th-hand 0x1 shortfall!)
   standard: {
     name: "standard",
     targetHandsPerSession: 5,
-    authALamports: 130_000_000,
-    authBLamports: 80_000_000,
-    burnerALamports: 5_000_000,
-    burnerBLamports: 5_000_000,
-    escrowALamports: 8_000_000,
-    escrowBLamports: 8_000_000,
-    estimatedTotalSol: Number(((130e6 + 80e6 + 5e6 + 5e6 + 8e6 + 8e6 + ATA_PAIR_AND_FEE_LAMPORTS) / 1e9).toFixed(4)),
+    authALamports: 180_000_000,
+    authBLamports: 68_000_000,
+    burnerALamports: 3_000_000,
+    burnerBLamports: 3_000_000,
+    escrowALamports: 6_000_000,
+    escrowBLamports: 6_000_000,
+    estimatedTotalSol: Number(((180e6 + 68e6 + 3e6 + 3e6 + 6e6 + 6e6 + ATA_PAIR_AND_FEE_LAMPORTS) / 1e9).toFixed(4)),
   },
-  // Extended soak/regression profile: 15+ consecutive hands (~0.614 SOL/session)
+  // Minimum 15 completed hands (~0.7531 SOL/session — full 15+ hand soak capacity!)
   extended: {
     name: "extended",
     targetHandsPerSession: 15,
-    authALamports: 340_000_000,
-    authBLamports: 220_000_000,
-    burnerALamports: 10_000_000,
-    burnerBLamports: 10_000_000,
-    escrowALamports: 15_000_000,
-    escrowBLamports: 15_000_000,
-    estimatedTotalSol: Number(((340e6 + 220e6 + 10e6 + 10e6 + 15e6 + 15e6 + ATA_PAIR_AND_FEE_LAMPORTS) / 1e9).toFixed(4)),
+    authALamports: 520_000_000,
+    authBLamports: 195_000_000,
+    burnerALamports: 5_000_000,
+    burnerBLamports: 5_000_000,
+    escrowALamports: 12_000_000,
+    escrowBLamports: 12_000_000,
+    estimatedTotalSol: Number(((520e6 + 195e6 + 5e6 + 5e6 + 12e6 + 12e6 + ATA_PAIR_AND_FEE_LAMPORTS) / 1e9).toFixed(4)),
   },
 };
 

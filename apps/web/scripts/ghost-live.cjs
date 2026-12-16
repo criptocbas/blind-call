@@ -11,12 +11,13 @@ const modes = process.argv.includes("--full") ? ["guided", "turbo", "live", "gui
   ? ["guided", "guided", "live", "turbo", "guided", "live"]
   : ["guided", "turbo", "live", "guided", "live"];
 async function run(browser) {
+  const noVideo = process.argv.includes("--no-video");
   const viewport = mobile ? { width: 390, height: 844 } : { width: 1440, height: 900 };
   const p = await browser.newPage({
     viewport,
     isMobile: mobile,
     hasTouch: mobile,
-    ...(!mobile ? { recordVideo: { dir: out, size: viewport } } : {}),
+    ...(!mobile && !noVideo ? { recordVideo: { dir: out, size: viewport } } : {}),
   });
   const issues = [],
     hands = [];
