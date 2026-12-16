@@ -508,6 +508,7 @@ async function main() {
           signer: burnerB.publicKey,
           table: tablePda,
           seatSecret: seatBPda,
+          otherSeatSecret: seatAPda,
           priceFeed: priceFeedPda,
           pythOracle: SOL_USD_PYTH_LAZER_FEED,
         })

@@ -675,6 +675,15 @@
           "writable": true
         },
         {
+          "name": "other_seat_secret",
+          "docs": [
+            "Non-flipping opponent seat: atomically marked at the same `current_price`",
+            "whenever `table.last_price_e8` advances, eliminating any single-slot",
+            "shared-table vs. private-seat mark discrepancy!"
+          ],
+          "writable": true
+        },
+        {
           "name": "price_feed",
           "pda": {
             "seeds": [

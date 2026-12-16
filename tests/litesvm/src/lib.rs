@@ -451,15 +451,16 @@ impl TestEnv {
     }
 
     fn flip_sides(&mut self, p: &TablePdas, seat_idx: u8, pass_pyth: bool) -> Result<(), String> {
-        let (signer, seat_pda) = if seat_idx == SEAT_A {
-            (self.signer_a.insecure_clone(), p.seat_a)
+        let (signer, seat_pda, other_seat_pda) = if seat_idx == SEAT_A {
+            (self.signer_a.insecure_clone(), p.seat_a, p.seat_b)
         } else {
-            (self.signer_b.insecure_clone(), p.seat_b)
+            (self.signer_b.insecure_clone(), p.seat_b, p.seat_a)
         };
         let metas = bc_accounts::FlipSides {
             signer: to_anchor_pubkey(signer.pubkey()),
             table: to_anchor_pubkey(p.table),
             seat_secret: to_anchor_pubkey(seat_pda),
+            other_seat_secret: to_anchor_pubkey(other_seat_pda),
             price_feed: to_anchor_pubkey(p.price_feed),
             pyth_oracle: if pass_pyth {
                 Some(SOL_USD_PYTH_LAZER_FEED)
@@ -1233,4 +1234,90 @@ fn test_16_second_sealer_immediate_entry_init_and_near_expiry_flip_determinism()
     }
     assert_eq!(results[0].0, 100_05000000);
     assert_eq!(results[0], results[1], "Near-expiry flip showdown MUST be identical across delays");
+}
+
+#[test]
+fn test_17_flip_sides_atomic_dual_seat_synchronization() {
+    // Reproduces Mobile Hand 6 root cause: in LIVE Pyth mode, when Seat B flips at a fresh
+    // Pyth price between tick_market calls, table.last_price_e8 advances AND Seat A MUST be
+    // atomically marked at that exact same price in the same transaction & slot!
+    let mut env = TestEnv::new();
+    let p = env.create_table(190, false); // LIVE Pyth mode
+    env.join_table(&p);
+    env.set_live_pyth_price(BASE_PRICE_E8, env.current_ts());
+    env.seal_hand(&p, SEAT_A, SIDE_LONG, LEVERAGE_SPICY, true).unwrap(); // 250x LONG
+    env.seal_hand(&p, SEAT_B, SIDE_SHORT, LEVERAGE_SAFE, true).unwrap(); // 50x SHORT
+
+    // 1. Live Pyth moves to $100.08 (+8 bps) BEFORE any tick_market -> Seat B flips!
+    env.advance_clock(5, 50);
+    env.set_live_pyth_price(100_08000000, env.current_ts());
+    env.flip_sides(&p, SEAT_B, true).unwrap();
+
+    let t1: Table = env.fetch_anchor(p.table);
+    let sa1: SeatSecret = env.fetch_anchor(p.seat_a);
+    let sb1: SeatSecret = env.fetch_anchor(p.seat_b);
+    assert_eq!(t1.last_price_e8, 100_08000000);
+    // Seat B flipped SHORT -> LONG, realizing -400 bps (8 bps * 50x = -4.00%)
+    assert_eq!(sb1.side, SIDE_LONG);
+    assert_eq!(sb1.entry_price_e8, 100_08000000);
+    assert_eq!(sb1.realized_pnl_bps, -400);
+    assert_eq!(sb1.marked_pnl_bps, -400);
+    // CRITICAL: Seat A (non-flipping!) MUST IMMEDIATELY be marked at $100.08 (+2000 bps = +20.00%)!
+    assert_eq!(sa1.entry_price_e8, BASE_PRICE_E8);
+    assert_eq!(sa1.marked_pnl_bps, 2_000);
+    assert!(!sa1.liquidated);
+
+    // 2. Live Pyth moves to $100.12 (+12 bps from $100, +4 bps from $100.08) -> Seat A flips!
+    env.advance_clock(5, 50);
+    env.set_live_pyth_price(100_12000000, env.current_ts());
+    env.flip_sides(&p, SEAT_A, true).unwrap();
+
+    let t2: Table = env.fetch_anchor(p.table);
+    let sa2: SeatSecret = env.fetch_anchor(p.seat_a);
+    let sb2: SeatSecret = env.fetch_anchor(p.seat_b);
+    assert_eq!(t2.last_price_e8, 100_12000000);
+    // Seat A flipped LONG -> SHORT, realizing +3000 bps (+30.00%)
+    assert_eq!(sa2.side, SIDE_SHORT);
+    assert_eq!(sa2.entry_price_e8, 100_12000000);
+    assert_eq!(sa2.realized_pnl_bps, 3_000);
+    assert_eq!(sa2.marked_pnl_bps, 3_000);
+    // CRITICAL: Seat B (already flipped!) MUST IMMEDIATELY be marked at $100.12 on its new LONG leg!
+    // Expected leg PnL: (100_12000000 - 100_08000000) * 10_000 * 50 / 100_08000000 = +199 bps -> -400 + 199 = -201 bps
+    let expected_b_leg = ((100_12000000i128 - 100_08000000i128) * 10_000 * 50) / 100_08000000i128;
+    assert_eq!(sb2.marked_pnl_bps, -400 + expected_b_leg as i64);
+
+    // 3. Passing duplicate seat_secret as other_seat_secret MUST be rejected!
+    let mut env_dup = TestEnv::new();
+    let pd = env_dup.create_table(191, false);
+    env_dup.join_table(&pd);
+    env_dup.set_live_pyth_price(BASE_PRICE_E8, env_dup.current_ts());
+    env_dup.seal_hand(&pd, SEAT_A, SIDE_LONG, LEVERAGE_DEGEN, true).unwrap();
+    env_dup.seal_hand(&pd, SEAT_B, SIDE_SHORT, LEVERAGE_SAFE, true).unwrap();
+
+    let signer_b = env_dup.signer_b.insecure_clone();
+    let bad_metas = bc_accounts::FlipSides {
+        signer: to_anchor_pubkey(signer_b.pubkey()),
+        table: to_anchor_pubkey(pd.table),
+        seat_secret: to_anchor_pubkey(pd.seat_b),
+        other_seat_secret: to_anchor_pubkey(pd.seat_b), // Duplicate!
+        price_feed: to_anchor_pubkey(pd.price_feed),
+        pyth_oracle: Some(SOL_USD_PYTH_LAZER_FEED),
+    }
+    .to_account_metas(None);
+    assert!(
+        env_dup.send_ix(bad_metas, bc_ix::FlipSides {}.data(), &signer_b, &[&signer_b]).is_err(),
+        "flip_sides MUST reject duplicate seat_secret == other_seat_secret"
+    );
+
+    // 4. Non-flipping seat liquidation during opponent's Flip MUST be detected atomically!
+    //    Seat A is 1000x LONG (liqs at $99.905); Seat B flips at $99.900 -> Seat A silently liquidates immediately!
+    env_dup.advance_clock(4, 40);
+    env_dup.set_live_pyth_price(99_90000000, env_dup.current_ts());
+    env_dup.flip_sides(&pd, SEAT_B, true).unwrap();
+
+    let t_liq: Table = env_dup.fetch_anchor(pd.table);
+    let sa_liq: SeatSecret = env_dup.fetch_anchor(pd.seat_a);
+    assert_eq!(t_liq.last_price_e8, 99_90000000);
+    assert!(sa_liq.liquidated, "Non-flipping Seat A MUST silently liquidate atomically on opponent Flip breach");
+    assert_eq!(sa_liq.marked_pnl_bps, -10_000);
 }
