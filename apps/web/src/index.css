@@ -195,6 +195,7 @@
   font-display: swap;
 }
 .room {
+  overflow-x: clip;
   --acid: #deff16;
   --paper: #fff7de;
   --red: #ff5244;
@@ -1241,6 +1242,7 @@
   color: var(--acid);
 }
 .counter {
+  animation: none;
   background: var(--red);
   color: #120907;
   padding: 8px;
@@ -1258,6 +1260,14 @@
 .counter-scan-alarm .dock [data-testid="btn-flip"]:enabled {
   background: var(--red);
   color: #100b09;
+  position: relative;
+}
+.counter-scan-alarm .dock [data-testid="btn-flip"]:enabled::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
   animation: heartbeat 0.5s infinite;
 }
 @keyframes heartbeat {
@@ -1698,4 +1708,18 @@
 /* Keep the dealing and fracture overshoot inside the table on small screens. */
 .arena {
   overflow-x: clip;
+}
+
+.dock button[aria-pressed]:disabled {
+  cursor: default;
+}
+.dock button[aria-pressed="false"]:disabled {
+  opacity: .45;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .room, .room *::before, .room *::after {
+    animation: none !important;
+    transition: none !important;
+  }
 }

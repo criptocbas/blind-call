@@ -1,3 +1,4 @@
+import { createHandFrames } from "./handFrames";
 import { Lobby } from "./components/Lobby";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -11,24 +12,20 @@ import {
   Keypair,
   LEVERAGE_TIERS,
   LeverageTier,
-  MarketTelemetry,
+  deriveActionCapabilities,
+  GameplaySessionController,
+  GameplayStateSnapshot,
+  EMPTY_SYNC_TELEMETRY,
   PositionSide,
   PrivacyProofSnapshot,
   PublicKey,
-  RAISE_LOCK_REMAINING_MS,
-  SCAN_LOCK_REMAINING_MS,
   SIDE_LONG,
   SIDE_SHORT,
-  ScanIntelState,
-  SeatSecretState,
-  SettlementProof,
-  TURBO_REPLAY_CURVES_BPS,
   TableBundle,
-  TableState,
   createAttestedTeeSession,
-  getGuidedGhostCurveBps,
 } from "@blind-call/sdk";
-import { LiveChartCanvas, type PricePoint } from "./components/LiveChartCanvas";
+import { useCounterTiming } from "./useCounterTiming";
+import { LiveChartCanvas } from "./components/LiveChartCanvas";
 import { TeeProofDrawer } from "./components/TeeProofDrawer";
 import { HoleCardPair } from "./components/HoleCardPair";
 import { OpponentSeatRail } from "./components/OpponentSeatRail";
@@ -52,22 +49,6 @@ interface BootstrappedSession {
 
 type UiStage = "landing" | "bootstrapping" | "preparing" | "sealing" | "live" | "settling" | "finished";
 
-const EMPTY_TELEMETRY: MarketTelemetry = {
-  authoritativeTicksConfirmed: 0,
-  authoritativeTicksFailed: 0,
-  avgTickIntervalMs: null,
-  maxTickGapMs: null,
-  avgTickLatencyMs: null,
-  visualVsAuthMaxDivergenceBps: null,
-  visualVsAuthLastDivergenceBps: null,
-};
-
-declare global {
-  interface Window {
-    __BLIND_CALL_TELEMETRY__?: MarketTelemetry;
-  }
-}
-
 export function App() {
   const [stage, setStage] = useState<UiStage>("landing");
   const [statusText, setStatusText] = useState("Ready");
@@ -80,43 +61,39 @@ export function App() {
   // Session & Table Refs
   const sessionRef = useRef<BootstrappedSession | null>(null);
   const bundleRef = useRef<TableBundle | null>(null);
-  const ticksRef = useRef<PricePoint[]>([]);
-  const tickLoopRef = useRef<ReturnType<typeof setInterval> | null>(null);
-  const pollLoopRef = useRef<ReturnType<typeof setInterval> | null>(null);
-  const showdownFiredRef = useRef(false);
-  const lastPotRef = useRef(0);
-  const settlingStartRef = useRef(0);
-  const pickSideRef = useRef<PositionSide>(SIDE_LONG);
-
-  // Authoritative sampling & visual divergence accumulators
-  const telemetryAccRef = useRef({
-    confirmed: 0,
-    failed: 0,
-    lastAuthTs: 0,
-    intervals: [] as number[],
-    latencies: [] as number[],
-    lastAuthPriceUsd: 0,
-    maxDivBps: 0,
-    lastDivBps: 0,
-    hasDiv: false,
-  });
-
   const [attested, setAttested] = useState(false);
-  const [table, setTable] = useState<TableState | null>(null);
-  const [mySeat, setMySeat] = useState<SeatSecretState | null>(null);
-  const [rivalScan, setRivalScan] = useState<ScanIntelState | null>(null);
-  const [scanAnimKey, setScanAnimKey] = useState(0);
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  const [snapshot, setSnapshot] = useState<GameplayStateSnapshot | null>(null);
+  const controller = useRef<GameplaySessionController | null>(null);
+  const unsubscribe = useRef<(() => void) | null>(null);
+  const generation = useRef(0);
+  const preparing = useRef(false);
+  const table = snapshot?.table;
+  const mySeat = snapshot?.position;
+  const rivalScan = snapshot?.rivalScan;
+  const settlement = snapshot?.settlement ?? null;
+  const settlementError = snapshot?.settlementError;
+  const actionBusy = snapshot?.actionBusy;
+  const guided = snapshot?.guidedGhost;
+  const remainingMs = Math.max(0, (table?.phaseEndsAtMs ?? 0) - nowMs);
+  // Refresh clock gates between controller emissions using the SDK reducer.
+  const caps =
+    snapshot?.stage === "live"
+      ? deriveActionCapabilities({
+          ...snapshot,
+          remainingMs,
+          seatIdx: 0,
+        })
+      : snapshot?.capabilities;
+  const telemetry = snapshot?.telemetry ?? EMPTY_SYNC_TELEMETRY;
+
   const [privacyProof, setPrivacyProof] = useState<PrivacyProofSnapshot | null>(null);
-  const [settlement, setSettlement] = useState<SettlementProof | null>(null);
-  const [settlementError, setSettlementError] = useState<string | null>(null);
   const [reconciling, setReconciling] = useState(false);
   const [receipts, setReceipts] = useState<ActionReceipt[]>([]);
-  const [telemetry, setTelemetry] = useState<MarketTelemetry>(EMPTY_TELEMETRY);
   const [walletChips, setWalletChips] = useState<number>(2000);
   const [botActivity, setBotActivity] = useState<BotActivity | null>(null);
   const [botActivityKey, setBotActivityKey] = useState(0);
-  const [nowMs, setNowMs] = useState(() => Date.now());
-  const [actionBusy, setActionBusy] = useState(false);
+
   const [potAnimKey, setPotAnimKey] = useState(0);
   const [tableSlamKey, setTableSlamKey] = useState(0);
   const [chipFlights, setChipFlights] = useState<
@@ -124,84 +101,45 @@ export function App() {
   >([]);
 
   // Position selection during Sealing
-  const [pickSide, setPickSide] = useState<PositionSide>(SIDE_LONG);
-  const [pickLev, setPickLev] = useState<LeverageTier>(1000);
+  const [selectedSide, setPickSide] = useState<PositionSide>(SIDE_LONG);
+  const [selectedLev, setPickLev] = useState<LeverageTier>(1000);
+  const pickSide = caps?.lockedSide ?? selectedSide;
+  const pickLev = caps?.lockedLeverage ?? selectedLev;
 
   useEffect(() => {
-    pickSideRef.current = pickSide;
-  }, [pickSide]);
-
-  // 100ms smooth UI clock ticker
-  useEffect(() => {
+    if (stage !== "live" && stage !== "sealing") return;
     const id = setInterval(() => setNowMs(Date.now()), 100);
     return () => clearInterval(id);
-  }, []);
+  }, [stage]);
 
-  const syncTelemetryState = useCallback(() => {
-    const acc = telemetryAccRef.current;
-    const avgInt =
-      acc.intervals.length > 0
-        ? Math.round(acc.intervals.reduce((a, b) => a + b, 0) / acc.intervals.length)
-        : null;
-    const maxGap = acc.intervals.length > 0 ? Math.max(...acc.intervals) : null;
-    const avgLat =
-      acc.latencies.length > 0
-        ? Math.round(acc.latencies.reduce((a, b) => a + b, 0) / acc.latencies.length)
-        : null;
-    const snap: MarketTelemetry = {
-      authoritativeTicksConfirmed: acc.confirmed,
-      authoritativeTicksFailed: acc.failed,
-      avgTickIntervalMs: avgInt,
-      maxTickGapMs: maxGap,
-      avgTickLatencyMs: avgLat,
-      visualVsAuthMaxDivergenceBps: acc.hasDiv ? Number(acc.maxDivBps.toFixed(2)) : null,
-      visualVsAuthLastDivergenceBps: acc.hasDiv ? Number(acc.lastDivBps.toFixed(2)) : null,
-    };
-    setTelemetry(snap);
-    window.__BLIND_CALL_TELEMETRY__ = snap;
-  }, []);
-
+  const flights = useRef(new Set<number>());
   const launchChipFlight = useCallback((from: "you" | "rival", amountChips: number) => {
     if (amountChips <= 0) return;
     const id = Date.now() + Math.floor(Math.random() * 10_000);
     setChipFlights((prev) => [...prev.slice(-4), { id, from, amountChips }]);
     setPotAnimKey((k) => k + 1);
     setTableSlamKey((k) => k + 1);
-    setTimeout(() => {
+    const timer = window.setTimeout(() => {
+      flights.current.delete(timer);
       setChipFlights((prev) => prev.filter((f) => f.id !== id));
     }, 620);
+    flights.current.add(timer);
   }, []);
-
-  const updateTableState = useCallback(
-    (next: TableState) => {
-      if (lastPotRef.current > 0 && next.pot > lastPotRef.current) {
-        const diffChips = Math.round((next.pot - lastPotRef.current) / CHIP_UNIT);
-        const from: "you" | "rival" = next.raiserSeat === 1 ? "rival" : "you";
-        launchChipFlight(from, diffChips);
-      }
-      lastPotRef.current = next.pot;
-      setTable(next);
-    },
-    [launchChipFlight],
-  );
 
   const stopLoops = useCallback(() => {
-    if (tickLoopRef.current) {
-      clearInterval(tickLoopRef.current);
-      tickLoopRef.current = null;
-    }
-    if (pollLoopRef.current) {
-      clearInterval(pollLoopRef.current);
-      pollLoopRef.current = null;
-    }
+    generation.current++;
+    unsubscribe.current?.();
+    unsubscribe.current = null;
+    controller.current?.stop();
+    controller.current = null;
     sessionRef.current?.bot.stop();
+    flights.current.forEach((id) => clearTimeout(id));
+    flights.current.clear();
+    bundleRef.current = null;
+    delete window.__BLIND_CALL_TELEMETRY__;
   }, []);
 
-  useEffect(() => () => stopLoops(), [stopLoops]);
-
-  const addReceipt = useCallback((r: ActionReceipt) => {
-    setReceipts((prev) => [...prev.slice(-49), r]);
-  }, []);
+  useEffect(() => stopLoops, [stopLoops]);
 
   const ensureSession = useCallback(async (): Promise<BootstrappedSession> => {
     if (sessionRef.current) return sessionRef.current;
@@ -265,462 +203,199 @@ export function App() {
     return sess;
   }, []);
 
-  const finalizeSettlement = useCallback(
-    async (sess: BootstrappedSession, bundle: TableBundle, startedAtMs: number) => {
-      stopLoops();
-      settlingStartRef.current = startedAtMs;
-      setSettlementError(null);
-      setStage("settling");
-      setStatusText("Committing TEE outcome & settling SPL chips on Solana L1...");
-
-      try {
-        const { table: settledTable, proof } = await sess.clientA.waitForL1Settlement(
-          bundle,
-          startedAtMs,
-          { onStatus: setStatusText },
-        );
-        updateTableState(settledTable);
-        setSettlement(proof);
-        setWalletChips(proof.balAAfter / CHIP_UNIT);
-        setHandsCompleted((n) => n + 1);
-        setStage("finished");
-      } catch (err) {
-        setSettlementError(
-          err instanceof Error
-            ? err.message
-            : "Settlement confirmation timed out — click Retry / Reconcile to recover.",
-        );
-      }
-    },
-    [stopLoops, updateTableState],
-  );
-
-  const handleReconcileSettlement = async () => {
-    const sess = sessionRef.current;
-    const bundle = bundleRef.current;
-    if (!sess || !bundle || reconciling) return;
-    setReconciling(true);
-    setSettlementError(null);
+  async function startHand(activeMode = gameMode) {
+    if (preparing.current) return;
+    preparing.current = true;
+    stopLoops();
+    const hand = generation.current;
+    const current = () => hand === generation.current;
+    const isTurboOnchain = activeMode !== "live";
+    const addReceipt = (r: ActionReceipt) => {
+      if (current()) setReceipts((prev) => [...prev.slice(-49), r]);
+    };
+    soundEngine.cardSnap();
+    setErrorMsg(null);
+    setSnapshot(null);
+    setReceipts([]);
+    setPrivacyProof(null);
+    setBotActivity(null);
+    setChipFlights([]);
     try {
-      const { table: settledTable, proof } = await sess.clientA.reconcileSettlement(
+      const sess = await ensureSession();
+      if (!current()) return;
+      setStage("preparing");
+      setStatusText("Creating Devnet table & preparing private Intel TDX session...");
+
+      const tableId = BigInt(Date.now()) * 100n + BigInt(Math.floor(Math.random() * 99));
+      const {
         bundle,
-        settlingStartRef.current || Date.now(),
-        setStatusText,
-      );
-      updateTableState(settledTable);
-      setSettlement(proof);
-      setWalletChips(proof.balAAfter / CHIP_UNIT);
-      setHandsCompleted((n) => n + 1);
-      setStage("finished");
-    } catch (err) {
-      setSettlementError(err instanceof Error ? err.message : String(err));
-    } finally {
-      setReconciling(false);
-    }
-  };
+        receipts: setupReceipts,
+        initialPythUsd,
+      } = await sess.clientA.setupBotHand({
+        tableId,
+        mint: sess.mint,
+        ataA: sess.ataA,
+        ataB: sess.ataB,
+        botAuthority: sess.authB,
+        botBurner: sess.burnerB,
+        botTeeClient: sess.clientB,
+        isTurboReplay: isTurboOnchain,
+        onProgress: (msg, rec) => {
+          if (current()) setStatusText(msg);
+          if (rec) addReceipt(rec);
+        },
+      });
+      if (!current()) return;
+      bundleRef.current = bundle;
+      setReceipts(setupReceipts);
+      void sess.clientA
+        .probePrivacyProof(bundle)
+        .then((proof) => {
+          if (current()) setPrivacyProof(proof);
+        })
+        .catch(() => {});
 
-  const startHand = useCallback(
-    async (modeOverride?: GameMode) => {
-      soundEngine.cardSnap();
-      const activeMode = modeOverride ?? gameMode;
-      const isTurboOnchain = activeMode !== "live";
-      const isGuidedDemo = activeMode === "guided_ghost";
-
-      setErrorMsg(null);
-      setSettlement(null);
-      setSettlementError(null);
-      setRivalScan(null);
-      setMySeat(null);
-      setTable(null);
-      setPrivacyProof(null);
-      setBotActivity(null);
-      setChipFlights([]);
-      lastPotRef.current = 0;
-      ticksRef.current = [];
-      showdownFiredRef.current = false;
-      telemetryAccRef.current = {
-        confirmed: 0,
-        failed: 0,
-        lastAuthTs: 0,
-        intervals: [],
-        latencies: [],
-        lastAuthPriceUsd: 0,
-        maxDivBps: 0,
-        lastDivBps: 0,
-        hasDiv: false,
-      };
-      syncTelemetryState();
-      stopLoops();
-
-      // Pre-select recommended LONG 1000X for the Guided Ghost Bluff scenario
-      if (isGuidedDemo) {
-        setPickSide(SIDE_LONG);
-        setPickLev(1000);
-      }
-
-      try {
-        const sess = await ensureSession();
-        setStage("preparing");
-        setStatusText("Creating Devnet table & preparing private Intel TDX session...");
-
-        const tableId = BigInt(Date.now()) * 100n + BigInt(Math.floor(Math.random() * 99));
-        const {
-          bundle,
-          receipts: setupReceipts,
-          initialPythUsd,
-        } = await sess.clientA.setupBotHand({
-          tableId,
-          mint: sess.mint,
-          ataA: sess.ataA,
-          ataB: sess.ataB,
-          botAuthority: sess.authB,
-          botBurner: sess.burnerB,
-          botTeeClient: sess.clientB,
-          isTurboReplay: isTurboOnchain,
-          onProgress: (msg, rec) => {
-            setStatusText(msg);
-            if (rec) addReceipt(rec);
-          },
-        });
-        bundleRef.current = bundle;
-        setReceipts(setupReceipts.slice(-30));
-        ticksRef.current = [{ t: Date.now(), priceUsd: initialPythUsd }];
-        telemetryAccRef.current.lastAuthPriceUsd = initialPythUsd;
-
-        // Run live hardware privacy isolation probes immediately for the Proof Drawer
-        void sess.clientA
-          .probePrivacyProof(bundle)
-          .then(setPrivacyProof)
-          .catch(() => {});
-
-        const initialTable = await sess.clientA.fetchTable(bundle.tablePda, "TEE");
-        if (initialTable) updateTableState(initialTable);
-
-        setStage("sealing");
-        setStatusText("Pick your hidden position — 5s Sealing Clock Active!");
-
-        // Start authenticated In-Browser Onchain Bot (Seat B)
-        sess.bot.start(
-          bundle,
-          isTurboOnchain,
-          (act) => {
-            setBotActivity(act);
-            setBotActivityKey((k) => k + 1);
-            if (act.receipt) addReceipt(act.receipt);
-            if (act.kind === "raise" || act.kind === "call") {
-              soundEngine.chipSlam();
-            }
-          },
-          isGuidedDemo
-            ? {
-                guidedGhostDemo: true,
-                guidedRivalSide: pickSideRef.current === SIDE_LONG ? SIDE_SHORT : SIDE_LONG,
-              }
-            : undefined,
-        );
-
-        // Continuous authoritative market ticker & state sync
-        let curveStep = 0;
-        let baseAnchorE8 = BigInt(Math.round(initialPythUsd * 1e8));
-        const randomCurve = TURBO_REPLAY_CURVES_BPS[handsCompleted % TURBO_REPLAY_CURVES_BPS.length];
-
-        let tickBusy = false;
-        tickLoopRef.current = setInterval(async () => {
-          if (tickBusy || showdownFiredRef.current) return;
-          tickBusy = true;
-          try {
-            const curTable = await sess.clientA.fetchTable(bundle.tablePda, "TEE");
-            if (!curTable) return;
-            updateTableState(curTable);
-
-            if (curTable.phase === "settling" || curTable.phase === "settled") {
-              if (!showdownFiredRef.current) {
-                showdownFiredRef.current = true;
-                void finalizeSettlement(sess, bundle, Date.now());
-              }
-              return;
-            }
-
-            // Refresh own private SeatSecret on TEE
-            const seat = await sess.clientA.fetchSeatSecret(bundle.seatAPda);
-            if (seat) {
-              setMySeat(seat);
-            }
-
-            if (curTable.aScannedBAtMs > 0) {
-              const intel = await sess.clientA.fetchScanIntel(bundle.scanBPda).catch(() => null);
-              if (intel) setRivalScan(intel);
-            }
-
-            if (curTable.phase === "street1" || curTable.phase === "street2") {
-              setStage("live");
-              if (curTable.startPriceE8 > 0) {
-                baseAnchorE8 = BigInt(curTable.startPriceE8);
-              }
-            }
-
-            const now = Date.now();
-            if (curTable.phase === "sealing" && now >= curTable.phaseEndsAtMs + 300) {
-              try {
-                const r = await sess.clientA.tickMarket(
-                  bundle,
-                  isTurboOnchain,
-                  isTurboOnchain ? baseAnchorE8 : undefined,
-                );
-                addReceipt(r);
-              } catch {
-                // ignore auto-seal race
-              }
-            } else if (
-              (curTable.phase === "street1" || curTable.phase === "street2") &&
-              now < curTable.phaseEndsAtMs - 900
-            ) {
-              let nextTurboE8: bigint | undefined;
-              if (isTurboOnchain) {
-                const activeCurve = isGuidedDemo
-                  ? getGuidedGhostCurveBps(seat?.side ?? pickSideRef.current)
-                  : randomCurve;
-                const bps = activeCurve[Math.min(curveStep, activeCurve.length - 1)];
-                curveStep++;
-                const jitter = isGuidedDemo ? 0 : (Math.random() - 0.5) * 0.6;
-                nextTurboE8 = BigInt(Math.round(Number(baseAnchorE8) * (1 + (bps + jitter) / 10_000)));
-              }
-              try {
-                const r = await sess.clientA.tickMarket(bundle, isTurboOnchain, nextTurboE8);
-                addReceipt(r);
-
-                const acc = telemetryAccRef.current;
-                const tsNow = Date.now();
-                if (acc.lastAuthTs > 0) {
-                  acc.intervals.push(tsNow - acc.lastAuthTs);
-                }
-                acc.lastAuthTs = tsNow;
-                acc.confirmed++;
-                acc.latencies.push(r.latencyMs);
-
-                const updated = await sess.clientA.fetchTable(bundle.tablePda, "TEE");
-                if (updated && updated.lastPriceE8 > 0) {
-                  updateTableState(updated);
-                  const authPriceUsd = updated.lastPriceE8 / 1e8;
-                  acc.lastAuthPriceUsd = authPriceUsd;
-                  ticksRef.current.push({ t: tsNow, priceUsd: authPriceUsd });
-                  if (ticksRef.current.length > 240) ticksRef.current.shift();
-                }
-                syncTelemetryState();
-              } catch {
-                telemetryAccRef.current.failed++;
-                syncTelemetryState();
-              }
-            } else if (
-              (curTable.phase === "street1" || curTable.phase === "street2") &&
-              now >= curTable.phaseEndsAtMs + 400 &&
-              !showdownFiredRef.current
-            ) {
-              showdownFiredRef.current = true;
-              const tStart = Date.now();
-              try {
-                const r = await sess.clientA.showdown(bundle, isTurboOnchain);
-                addReceipt(r);
-                void finalizeSettlement(sess, bundle, tStart);
-              } catch {
-                const check = await sess.clientA.fetchTable(bundle.tablePda, "TEE").catch(() => null);
-                if (!check || check.phase === "settling" || check.phase === "settled") {
-                  void finalizeSettlement(sess, bundle, tStart);
-                } else {
-                  showdownFiredRef.current = false;
-                }
-              }
-            }
-          } catch {
-            // Transient ER race between bot & human actions; next tick reconciles cleanly
-          } finally {
-            tickBusy = false;
+      const engine = new GameplaySessionController({
+        client: sess.clientA,
+        bundle,
+        mode: activeMode,
+        initialPythUsd,
+        curveIndex: handsCompleted,
+        onReceipt: addReceipt,
+        enableVisualPythStream: false,
+      });
+      controller.current = engine;
+      let finished = false;
+      const accept = createHandFrames();
+      unsubscribe.current = engine.subscribe((next) => {
+        if (!current() || finished) return;
+        window.__BLIND_CALL_TELEMETRY__ = {
+          ...next.telemetry,
+          lastMismatch: window.__BLIND_CALL_TELEMETRY__?.lastMismatch,
+        };
+        if (!next.table || next.stage === "idle") return;
+        const coherent = accept(next);
+        if (!coherent) {
+          if (next.position?.syncMismatchReason) {
+            window.__BLIND_CALL_TELEMETRY__ = {
+              ...next.telemetry,
+              lastMismatch: { slot: next.telemetry.lastSyncSlot, reason: next.position.syncMismatchReason },
+            };
           }
-        }, 1_300);
-
-        // Live visual Pyth price stream + visual-vs-authoritative divergence telemetry (LIVE mode only)
-        if (!isTurboOnchain) {
-          pollLoopRef.current = setInterval(async () => {
-            try {
-              const px = await sess.clientA.readLivePythSolUsd();
-              ticksRef.current.push({ t: Date.now(), priceUsd: px.priceUsd });
-              if (ticksRef.current.length > 240) ticksRef.current.shift();
-
-              const acc = telemetryAccRef.current;
-              if (acc.lastAuthPriceUsd > 0) {
-                const divBps =
-                  (Math.abs(px.priceUsd - acc.lastAuthPriceUsd) / acc.lastAuthPriceUsd) * 10_000;
-                acc.lastDivBps = divBps;
-                if (divBps > acc.maxDivBps) acc.maxDivBps = divBps;
-                acc.hasDiv = true;
-              }
-            } catch {
-              // ignore transient poll glitch
-            }
-          }, 450);
+          return;
         }
-      } catch (err) {
-        setErrorMsg(err instanceof Error ? err.message : String(err));
-        setStage("landing");
+        setSnapshot(coherent);
+        setNowMs(Date.now());
+        setStage(next.stage);
+        if (next.stage === "settling") {
+          sess.bot.stop();
+          setStatusText("Committing the private result and settling chips on Solana L1…");
+        }
+        if (next.stage === "finished" && next.settlement) {
+          finished = true;
+          sess.bot.stop();
+          setWalletChips(next.settlement.balAAfter / CHIP_UNIT);
+          setHandsCompleted((n) => n + 1);
+        }
+      });
+      await engine.start();
+      if (!current()) {
+        engine.stop();
+        return;
       }
-    },
-    [
-      addReceipt,
-      ensureSession,
-      finalizeSettlement,
-      gameMode,
-      handsCompleted,
-      stopLoops,
-      syncTelemetryState,
-      updateTableState,
-    ],
-  );
-
-  const isTurboOnchain = gameMode !== "live";
-
-  const handleSeal = async () => {
-    const sess = sessionRef.current;
-    const bundle = bundleRef.current;
-    if (!sess || !bundle || actionBusy) return;
-    setActionBusy(true);
-    try {
-      const r = await sess.clientA.sealHand(bundle, 0, pickSide, pickLev, isTurboOnchain);
-      addReceipt(r);
-      soundEngine.cardSnap();
-      const [t, s] = await Promise.all([
-        sess.clientA.fetchTable(bundle.tablePda, "TEE"),
-        sess.clientA.fetchSeatSecret(bundle.seatAPda),
-      ]);
-      if (t) updateTableState(t);
-      if (s) setMySeat(s);
-    } catch (e) {
-      setErrorMsg(e instanceof Error ? e.message : String(e));
+      sess.bot.start(
+        bundle,
+        isTurboOnchain,
+        (act) => {
+          if (!current() || finished) return;
+          if (act.kind === "scan") {
+            if (act.receipt) addReceipt(act.receipt);
+            return;
+          }
+          setBotActivity(act);
+          setBotActivityKey((k) => k + 1);
+          if (act.receipt) addReceipt(act.receipt);
+        },
+        { guidedGhostDemo: activeMode === "guided_ghost", guidedRivalSide: SIDE_SHORT },
+      );
+    } catch (err) {
+      if (!current()) return;
+      stopLoops();
+      setSnapshot(null);
+      setErrorMsg(
+        err instanceof Error && /simulation failed|insufficient/i.test(err.message)
+          ? "Table setup failed. Check the Devnet session balance before trying again."
+          : err instanceof Error
+            ? err.message
+            : String(err),
+      );
+      setStage("landing");
     } finally {
-      setActionBusy(false);
+      preparing.current = false;
     }
-  };
+  }
 
-  const handleRaise = async (chips: number) => {
-    const sess = sessionRef.current;
-    const bundle = bundleRef.current;
-    if (!sess || !bundle || actionBusy) return;
-    setActionBusy(true);
+  async function act(run: (engine: GameplaySessionController) => Promise<GameplayStateSnapshot>) {
+    const engine = controller.current;
+    if (!engine || engine.getSnapshot().actionBusy) return;
+    setErrorMsg(null);
     try {
-      const r = await sess.clientA.raise(bundle, chips * CHIP_UNIT);
-      addReceipt(r);
-      soundEngine.chipSlam();
-      const t = await sess.clientA.fetchTable(bundle.tablePda, "TEE");
-      if (t) updateTableState(t);
-    } catch (e) {
-      setErrorMsg(e instanceof Error ? e.message : String(e));
+      await run(engine);
+    } catch (err) {
+      if (controller.current === engine) setErrorMsg(err instanceof Error ? err.message : String(err));
+    }
+  }
+
+  async function handleReconcileSettlement() {
+    const engine = controller.current;
+    if (!engine?.getSnapshot().settlementError || reconciling) return;
+    setReconciling(true);
+    try {
+      await engine.reconcileSettlement();
+    } catch {
+      // The controller publishes the retry error in the snapshot.
     } finally {
-      setActionBusy(false);
+      if (controller.current === engine) setReconciling(false);
     }
-  };
+  }
 
-  const handleCall = async () => {
-    const sess = sessionRef.current;
-    const bundle = bundleRef.current;
-    if (!sess || !bundle || actionBusy) return;
-    setActionBusy(true);
-    try {
-      const r = await sess.clientA.call(bundle);
-      addReceipt(r);
-      soundEngine.chipSlam();
-      const t = await sess.clientA.fetchTable(bundle.tablePda, "TEE");
-      if (t) updateTableState(t);
-    } catch (e) {
-      setErrorMsg(e instanceof Error ? e.message : String(e));
-    } finally {
-      setActionBusy(false);
+  // Compare committed amounts because a call or scan can clear the raiser index.
+  const previous = useRef<GameplayStateSnapshot | null>(null);
+  useEffect(() => {
+    const before = previous.current;
+    previous.current = snapshot;
+    if (!snapshot || !table) return;
+    if (mySeat?.sealed && !before?.position?.sealed) soundEngine.cardSnap();
+    if (table.bScannedAAtMs && !before?.table?.bScannedAAtMs) {
+      setBotActivity({ kind: "scan", action: "SCANNED YOUR HAND" });
+      setBotActivityKey((k) => k + 1);
     }
-  };
-
-  const handleFold = async () => {
-    const sess = sessionRef.current;
-    const bundle = bundleRef.current;
-    if (!sess || !bundle || actionBusy || showdownFiredRef.current) return;
-    setActionBusy(true);
-    showdownFiredRef.current = true;
-    try {
-      const tStart = Date.now();
-      const r = await sess.clientA.fold(bundle);
-      addReceipt(r);
-      soundEngine.cardSnap();
-      await finalizeSettlement(sess, bundle, tStart);
-    } catch (e) {
-      const check = await sess.clientA.fetchTable(bundle.tablePda, "TEE").catch(() => null);
-      if (!check || check.phase === "settling" || check.phase === "settled") {
-        await finalizeSettlement(sess, bundle, Date.now());
-      } else {
-        showdownFiredRef.current = false;
-        setErrorMsg(e instanceof Error ? e.message : String(e));
-      }
-    } finally {
-      setActionBusy(false);
-    }
-  };
-
-  const handleScan = async () => {
-    const sess = sessionRef.current;
-    const bundle = bundleRef.current;
-    if (!sess || !bundle || actionBusy) return;
-    setActionBusy(true);
-    try {
-      const r = await sess.clientA.scanOpponent(bundle, 0);
-      addReceipt(r);
+    if (rivalScan?.scanned && !before?.rivalScan?.scanned) {
       soundEngine.scanLaser();
-      await new Promise((res) => setTimeout(res, 280));
-      const [t, intel] = await Promise.all([
-        sess.clientA.fetchTable(bundle.tablePda, "TEE"),
-        sess.clientA.fetchScanIntel(bundle.scanBPda),
-      ]);
-      if (t) updateTableState(t);
-      if (intel) {
-        setRivalScan(intel);
-        setScanAnimKey((k) => k + 1);
-      }
-    } catch (e) {
-      setErrorMsg(e instanceof Error ? e.message : String(e));
-    } finally {
-      setActionBusy(false);
     }
-  };
+    if (mySeat?.flipUsed && !before?.position?.flipUsed) soundEngine.flipRelay(mySeat.side === SIDE_LONG);
+    if (guided?.stage === "bluff_ready" && before?.guidedGhost?.stage !== guided.stage)
+      soundEngine.cardSnap();
+    if (!before?.table || stage !== "live") return;
+    const mine = table.committedA - before.table.committedA;
+    const theirs = table.committedB - before.table.committedB;
+    if (mine > 0 || theirs > 0) soundEngine.chipSlam();
+    launchChipFlight("you", mine / CHIP_UNIT);
+    launchChipFlight("rival", theirs / CHIP_UNIT);
+  }, [snapshot, table, mySeat, rivalScan, guided, stage, launchChipFlight]);
 
-  const handleFlip = async () => {
-    const sess = sessionRef.current;
-    const bundle = bundleRef.current;
-    if (!sess || !bundle || actionBusy) return;
-    setActionBusy(true);
-    try {
-      const r = await sess.clientA.flipSides(bundle, 0, isTurboOnchain);
-      addReceipt(r);
-      const s = await sess.clientA.fetchSeatSecret(bundle.seatAPda);
-      if (s) {
-        setMySeat(s);
-        soundEngine.flipRelay(s.side === 1);
-      }
-    } catch (e) {
-      setErrorMsg(e instanceof Error ? e.message : String(e));
-    } finally {
-      setActionBusy(false);
-    }
-  };
-
-  const remainingMs = useMemo(() => {
-    if (!table || table.phaseEndsAtMs <= 0) return 0;
-    return Math.max(0, table.phaseEndsAtMs - nowMs);
-  }, [table, nowMs]);
-
-  const counterScanRemainingMs = useMemo(() => {
-    if (stage !== "live" || !table || table.bScannedAAtMs <= 0 || mySeat?.flipUsed || mySeat?.liquidated)
-      return 0;
-    return Math.min(
-      remainingMs,
-      Math.max(0, COUNTER_FLIP_WINDOW_MS - Math.max(0, nowMs - table.bScannedAAtMs)),
-    );
-  }, [stage, table, mySeat, nowMs, remainingMs]);
-
+  const timing = snapshot?.timing;
+  const deadline =
+    timing && timing.counterScanRemainingMs
+      ? Math.min(table?.phaseEndsAtMs ?? 0, timing.capturedAtMs + timing.counterScanRemainingMs)
+      : 0;
+  const counterScanRemainingMs = stage === "live" ? Math.max(0, deadline - nowMs) : 0;
+  const banner = useCounterTiming(
+    snapshot?.counterFlipTelemetry,
+    counterScanRemainingMs > 0,
+    !!caps?.canFlip && !proofOpen,
+    deadline,
+  );
   const finalSeconds = stage === "live" && remainingMs <= 5000 ? Math.ceil(remainingMs / 1000) : 0;
   const alarmBeat = Math.ceil(counterScanRemainingMs / 500);
   useEffect(() => {
@@ -739,45 +414,23 @@ export function App() {
     else if (stage === "sealing" || stage === "finished" || stage === "settling") soundEngine.cardSnap();
   }, [stage, victory]);
 
-  const settlingElapsedSec = useMemo(() => {
-    if (stage !== "settling" || settlingStartRef.current <= 0) return 0;
-    return Math.floor((nowMs - settlingStartRef.current) / 1000);
-  }, [stage, nowMs]);
-
-  const facingRaise = Boolean(table && table.pendingRaise > 0 && table.raiserSeat === 1);
-  const facingRaiseChips = facingRaise && table ? Math.round(table.pendingRaise / CHIP_UNIT) : 0;
-  const maxRaiseChips = table
-    ? Math.floor(Math.min(table.remainingStackA, table.remainingStackB) / CHIP_UNIT)
-    : 0;
-  const reqCall = facingRaise && table ? table.pendingRaise : 0;
-  const canRaise =
-    stage === "live" &&
-    !actionBusy &&
-    Boolean(table) &&
-    table!.pendingRaise === 0 &&
-    remainingMs >= RAISE_LOCK_REMAINING_MS &&
-    maxRaiseChips >= 5;
-  const canScan =
-    stage === "live" &&
-    !actionBusy &&
-    Boolean(table) &&
-    table!.aScannedBAtMs === 0 &&
-    remainingMs >= SCAN_LOCK_REMAINING_MS &&
-    table!.remainingStackA >= table!.scanFee + reqCall;
-  const canFlip =
-    stage === "live" &&
-    !actionBusy &&
-    Boolean(mySeat) &&
-    !mySeat!.flipUsed &&
-    !mySeat!.liquidated &&
-    remainingMs > 500;
-
-  const latestPriceUsd =
-    ticksRef.current.length > 0
-      ? ticksRef.current[ticksRef.current.length - 1].priceUsd
-      : table && table.lastPriceE8 > 0
-        ? table.lastPriceE8 / 1e8
-        : null;
+  const {
+    facingRaise,
+    canRaise,
+    canScan,
+    canFlip,
+    facingRaiseChips = 0,
+    recommendedRaiseChips = 0,
+  } = caps ?? {};
+  const latestPriceUsd = snapshot?.market?.priceUsd ?? null;
+  const ticks = useMemo(() => {
+    const start = snapshot?.market?.startPriceUsd;
+    if (!snapshot || !start) return [];
+    return [
+      { t: 0, priceUsd: start },
+      ...snapshot.chartTicks.filter((t) => t.authoritative && t.sequence > 0),
+    ];
+  }, [snapshot?.chartTicks, snapshot?.market?.startPriceUsd]);
 
   const lastTeeLatency = useMemo(() => {
     for (let i = receipts.length - 1; i >= 0; i--) {
@@ -786,10 +439,11 @@ export function App() {
     return null;
   }, [receipts]);
 
-  const recovered =
-    mySeat?.liquidated &&
-    latestPriceUsd !== null &&
-    (latestPriceUsd - mySeat.entryPriceE8 / 1e8) * mySeat.side >= 0;
+  const recovered = guided
+    ? guided.recoveryConfirmed
+    : mySeat?.liquidated &&
+      latestPriceUsd !== null &&
+      (latestPriceUsd - mySeat.effectiveEntryPriceE8 / 1e8) * mySeat.side >= 0;
 
   const modeBadge =
     gameMode === "guided_ghost"
@@ -843,6 +497,8 @@ export function App() {
 
           <button
             type="button"
+            aria-label="Game sound"
+            aria-pressed={!muted}
             onClick={() => {
               soundEngine.muted = !muted;
               if (muted) soundEngine.cardSnap();
@@ -883,6 +539,7 @@ export function App() {
           <div
             className="table-play"
             data-stage={stage}
+            data-guided={guided?.stage}
             data-final={finalSeconds > 0}
             inert={stage !== "live" && stage !== "sealing"}
           >
@@ -890,7 +547,7 @@ export function App() {
             <OpponentSeatRail
               sealed={Boolean(table?.bSealed)}
               scannedSide={rivalScan?.scanned ? rivalScan.revealedSide : null}
-              scanAnimKey={scanAnimKey}
+              scanAnimKey={rivalScan?.scannedAtMs ?? 0}
               stackChips={table ? Math.round(table.remainingStackB / CHIP_UNIT) : 90}
               lastActivity={botActivity}
               activityKey={botActivityKey}
@@ -944,9 +601,10 @@ export function App() {
                   <div className="fuse" style={{ transform: "scaleX(" + remainingMs / 5000 + ")" }} />
                 )}
                 <LiveChartCanvas
-                  ticksRef={ticksRef}
-                  entryPriceUsd={mySeat && mySeat.entryPriceE8 > 0 ? mySeat.entryPriceE8 / 1e8 : null}
-                  liqPriceUsd={mySeat && mySeat.liqPriceE8 > 0 ? mySeat.liqPriceE8 / 1e8 : null}
+                  ticks={ticks}
+                  markedPnlBps={mySeat?.markedPnlBps ?? 0}
+                  entryPriceUsd={mySeat?.effectiveEntryPriceUsd ?? null}
+                  liqPriceUsd={mySeat?.effectiveLiqPriceUsd ?? null}
                   side={mySeat?.side ?? 0}
                   liquidated={Boolean(mySeat?.liquidated)}
                   gameMode={gameMode}
@@ -955,13 +613,11 @@ export function App() {
             </div>
 
             {counterScanRemainingMs > 0 ? (
-              <div className="counter" data-testid="counter-scan-banner">
+              <div ref={banner} role="alert" className="counter" data-testid="counter-scan-banner">
                 <strong>VEX-09 SCANNED YOU</strong>
                 <span>Flip to make their read stale</span>
                 <b>{(counterScanRemainingMs / 1000).toFixed(1)}s</b>
-                <i
-                  style={{ transform: "scaleX(" + counterScanRemainingMs / COUNTER_FLIP_WINDOW_MS + ")" }}
-                />
+                <i style={{ transform: "scaleX(" + counterScanRemainingMs / COUNTER_FLIP_WINDOW_MS + ")" }} />
               </div>
             ) : null}
             {stage === "live" && mySeat?.liquidated ? (
@@ -974,11 +630,13 @@ export function App() {
                       ? "Bluff committed. Waiting for VEX-09."
                       : facingRaise
                         ? "VEX-09 raised. Your liquidation is still hidden."
-                        : !canRaise
-                          ? "Your liquidation is hidden. Raising is unavailable."
-                          : recovered
-                            ? "Price recovered. You didn’t. VEX-09 can’t see it. Bluff now."
-                            : "VEX-09 can’t see it. Raise to bluff a fold."}
+                        : guided?.stage === "recovery"
+                          ? "VEX-09 can’t see it. Wait for green to bluff."
+                          : !canRaise
+                            ? "Your liquidation is hidden. Raising is unavailable."
+                            : recovered
+                              ? "Price recovered. You didn’t. VEX-09 can’t see it. Bluff now."
+                              : "VEX-09 can’t see it. Raise to bluff a fold."}
                   </p>
                 </div>
               </div>
@@ -993,18 +651,16 @@ export function App() {
                 {rivalScan?.scanned && (
                   <span>
                     Scan · {rivalScan.revealedSide === 1 ? "LONG" : "SHORT"}{" "}
-                    {Math.max(0, Math.floor((nowMs - rivalScan.scannedAtMs) / 1000))}s ago · Leverage
-                    hidden · May be stale
+                    {Math.max(0, Math.floor((nowMs - rivalScan.scannedAtMs) / 1000))}s ago · Leverage hidden ·
+                    May be stale
                   </span>
                 )}
               </div>
             ) : gameMode === "guided_ghost" && (stage === "live" || stage === "sealing") ? (
-              <div className="tip">
-                {stage === "sealing"
-                  ? "Choose 1000X for the guided liquidation. Seal your hand."
-                  : mySeat?.leverage !== 1000 || mySeat.flipUsed
-                    ? "The scripted wick targets 1000X. Play to showdown or raise."
-                    : "Hold your nerve. Wait for liquidation before you bluff."}
+              <div role="status" className="tip">
+                {guided?.stage === "seal_1000x"
+                  ? "LONG · 1000X is locked for this intro. Seal to see how a bluff works."
+                  : "Watch the scripted drop. Your liquidation stays private."}
               </div>
             ) : null}
 
@@ -1041,11 +697,11 @@ export function App() {
                       {mySeat?.liquidated
                         ? "-100% GHOST"
                         : `${(mySeat?.markedPnlBps ?? 0) >= 0 ? "+" : ""}${(
-                            (mySeat?.markedPnlBps ?? 0) / 100
+                            mySeat?.markedPnlPct ?? 0
                           ).toFixed(2)}%`}
                     </div>
-                    {mySeat && mySeat.liqPriceE8 > 0 && (
-                      <div className="limit">LIQ ${(mySeat.liqPriceE8 / 1e8).toFixed(4)}</div>
+                    {mySeat && mySeat.effectiveLiqPriceE8 > 0 && (
+                      <div className="limit">LIQ ${(mySeat.effectiveLiqPriceE8 / 1e8).toFixed(4)}</div>
                     )}
                     {mySeat?.counterFlipped && (
                       <span
@@ -1077,6 +733,8 @@ export function App() {
                       <button
                         type="button"
                         data-testid="pick-long"
+                        disabled={!caps?.canSeal || caps.lockedSide !== null}
+                        aria-pressed={pickSide === SIDE_LONG}
                         onClick={() => setPickSide(SIDE_LONG)}
                         className={`px-3.5 py-2 rounded-lg font-display text-base sm:text-lg font-bold uppercase border cursor-pointer transition ${
                           pickSide === SIDE_LONG
@@ -1089,6 +747,8 @@ export function App() {
                       <button
                         type="button"
                         data-testid="pick-short"
+                        disabled={!caps?.canSeal || caps.lockedSide !== null}
+                        aria-pressed={pickSide === SIDE_SHORT}
                         onClick={() => setPickSide(SIDE_SHORT)}
                         className={`px-3.5 py-2 rounded-lg font-display text-base sm:text-lg font-bold uppercase border cursor-pointer transition ${
                           pickSide === SIDE_SHORT
@@ -1106,6 +766,8 @@ export function App() {
                           key={lev}
                           type="button"
                           data-testid={`pick-lev-${lev}`}
+                          disabled={!caps?.canSeal || caps.lockedLeverage !== null}
+                          aria-pressed={pickLev === lev}
                           onClick={() => setPickLev(lev)}
                           className={`px-2.5 sm:px-3 py-2 rounded-lg font-mono text-xs font-bold border cursor-pointer transition ${
                             pickLev === lev
@@ -1122,8 +784,8 @@ export function App() {
                   <button
                     type="button"
                     data-testid="seal-hand-btn"
-                    disabled={actionBusy}
-                    onClick={handleSeal}
+                    disabled={!caps?.canSeal}
+                    onClick={() => void act((c) => c.sealHand(pickSide, pickLev))}
                     className="w-full sm:w-auto px-6 py-2.5 rounded-lg bg-pot hover:bg-pot-bright disabled:opacity-50 text-void font-display text-xl font-extrabold tracking-widest uppercase shadow-lg cursor-pointer transition"
                   >
                     {actionBusy
@@ -1139,7 +801,7 @@ export function App() {
                     type="button"
                     data-testid="btn-scan"
                     disabled={!canScan}
-                    onClick={handleScan}
+                    onClick={() => void act((c) => c.scanOpponent())}
                     className="py-2.5 px-1 rounded-lg bg-tee-dim border border-tee/50 text-tee font-mono text-[10px] sm:text-xs font-bold disabled:opacity-30 hover:bg-tee/20 cursor-pointer transition"
                   >
                     {table?.aScannedBAtMs ? "SCANNED" : "SCAN $5"}
@@ -1149,7 +811,7 @@ export function App() {
                     type="button"
                     data-testid="btn-flip"
                     disabled={!canFlip}
-                    onClick={handleFlip}
+                    onClick={() => void act((c) => c.flipSides())}
                     className={`py-2.5 px-1 rounded-lg border font-mono text-[10px] sm:text-xs font-bold disabled:opacity-30 cursor-pointer transition ${
                       counterScanRemainingMs > 0
                         ? "bg-danger text-ink-primary border-danger animate-pulse scale-[1.03]"
@@ -1162,8 +824,8 @@ export function App() {
                   <button
                     type="button"
                     data-testid="btn-fold"
-                    disabled={!facingRaise || actionBusy || stage !== "live"}
-                    onClick={handleFold}
+                    disabled={!caps?.canFold}
+                    onClick={() => void act((c) => c.fold())}
                     className="py-2.5 px-1 rounded-lg bg-chassis border border-steel text-ink-secondary font-mono text-[10px] sm:text-xs font-bold disabled:opacity-30 hover:text-short hover:border-short cursor-pointer transition"
                   >
                     FOLD
@@ -1172,8 +834,8 @@ export function App() {
                   <button
                     type="button"
                     data-testid="btn-call"
-                    disabled={!facingRaise || actionBusy || stage !== "live"}
-                    onClick={handleCall}
+                    disabled={!caps?.canCall}
+                    onClick={() => void act((c) => c.call())}
                     className={`py-2.5 px-1 rounded-lg font-mono text-[10px] sm:text-xs font-bold disabled:opacity-30 cursor-pointer transition ${
                       facingRaise
                         ? "bg-ink-primary text-void shadow-[0_0_16px_rgba(242,239,233,0.3)]"
@@ -1187,7 +849,7 @@ export function App() {
                     type="button"
                     data-testid="btn-raise"
                     disabled={!canRaise}
-                    onClick={() => handleRaise(Math.min(maxRaiseChips, mySeat?.liquidated ? 40 : 20))}
+                    onClick={() => void act((c) => c.raise(recommendedRaiseChips))}
                     className={`py-2.5 px-1 rounded-lg font-display text-sm sm:text-lg font-extrabold tracking-wider uppercase disabled:opacity-30 cursor-pointer transition ${
                       mySeat?.liquidated && canRaise
                         ? "bg-pot-bright text-void shadow-[0_0_24px_rgba(229,184,75,0.65)] animate-pulse"
@@ -1197,8 +859,8 @@ export function App() {
                     {table?.pendingRaise && !facingRaise
                       ? "BET IN"
                       : mySeat?.liquidated
-                        ? `BLUFF +$${Math.min(maxRaiseChips, 40)}`
-                        : `RAISE +$${Math.min(maxRaiseChips, 20)}`}
+                        ? `BLUFF +$${recommendedRaiseChips}`
+                        : `RAISE +$${recommendedRaiseChips}`}
                   </button>
                 </div>
               )}
@@ -1214,7 +876,7 @@ export function App() {
                     <h2>MEET VEX-09</h2>
                     <p>
                       {gameMode === "guided_ghost"
-                        ? "Seal at 1000X. Let the price wipe you out. VEX-09 can’t see the damage, so raise on the rebound."
+                        ? "This scripted hand starts LONG at 1000X. Let the price wipe you out. VEX-09 can’t see the damage, so raise on the rebound."
                         : "A scan reveals direction only. Flip after a scan to leave VEX-09 with stale intel."}
                     </p>
                   </>
@@ -1225,11 +887,13 @@ export function App() {
                       <i>♠</i>
                     </div>
                     <h2>
-                      {table && ["ghostPot", "foldWin", "autoFoldTimeout"].includes(table.outcomeCode)
-                        ? table.winnerSeat === 0
-                          ? "VEX-09 FOLDED"
-                          : "HAND FOLDED"
-                        : "SHOWDOWN"}
+                      {snapshot?.latestReceipt?.step === "fold"
+                        ? "HAND FOLDED"
+                        : table && ["ghostPot", "foldWin", "autoFoldTimeout"].includes(table.outcomeCode)
+                          ? table.winnerSeat === 0
+                            ? "VEX-09 FOLDED"
+                            : "HAND FOLDED"
+                          : "SHOWDOWN"}
                     </h2>
                   </div>
                 )}
@@ -1241,11 +905,11 @@ export function App() {
                       : "SETTLING ON SOLANA L1"
                     : "PREPARING PRIVATE TABLE"}
                 </div>
-                <div className="text-xs font-mono text-ink-secondary" data-testid="status-text">
+                <div className="text-xs font-mono text-ink-secondary" role="status" data-testid="status-text">
                   {settlementError ?? statusText}
                 </div>
 
-                {stage === "settling" && (settlementError || settlingElapsedSec >= 10) && (
+                {stage === "settling" && (settlementError || reconciling) && (
                   <div className="pt-2 space-y-2 border-t border-rail">
                     <button
                       type="button"
@@ -1259,8 +923,10 @@ export function App() {
                     <button
                       type="button"
                       data-testid="abort-settling-btn"
+                      disabled={reconciling}
                       onClick={() => {
                         stopLoops();
+                        setSnapshot(null);
                         setStage("landing");
                       }}
                       className="w-full py-2 rounded-lg bg-chassis border border-steel text-ink-secondary font-mono text-xs hover:text-ink-primary cursor-pointer"

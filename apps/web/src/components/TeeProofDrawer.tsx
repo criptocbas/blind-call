@@ -1,7 +1,7 @@
 import type {
   ActionReceipt,
   GameMode,
-  MarketTelemetry,
+  SynchronizedMarketTelemetry,
   PrivacyProofSnapshot,
   SettlementProof,
 } from "@blind-call/sdk";
@@ -14,7 +14,7 @@ interface TeeProofDrawerProps {
   privacyProof: PrivacyProofSnapshot | null;
   receipts: ActionReceipt[];
   settlement: SettlementProof | null;
-  telemetry: MarketTelemetry;
+  telemetry: SynchronizedMarketTelemetry;
   gameMode: GameMode;
 }
 
@@ -118,12 +118,9 @@ export function TeeProofDrawer({
             }
           />
           <Row
-            label="VISUAL VS AUTH MAX Δ"
-            value={
-              telemetry.visualVsAuthMaxDivergenceBps !== null
-                ? `${telemetry.visualVsAuthMaxDivergenceBps.toFixed(2)} bps`
-                : "No samples yet"
-            }
+            label="SYNC CHECKS / MISMATCHES"
+            value={`${telemetry.syncChecksPassed} / ${telemetry.syncDiscrepanciesDetected}`}
+            accent={telemetry.syncDiscrepanciesDetected ? "text-short" : "text-long"}
           />
         </section>
 
@@ -174,7 +171,7 @@ export function TeeProofDrawer({
               accent="text-pot"
             />
             <Row label="SETTLE TIME" value={`${(settlement.durationMs / 1000).toFixed(2)}s`} />
-            <Row label="VAULT REMAINING" value={`${settlement.vaultAfter} (Conserved ✓)`} />
+            <Row label="VAULT REMAINING" value={`${settlement.vaultAfter} ${settlement.vaultAfter === 0 ? "(Empty ✓)" : "(Check balance)"}`} />
             {settlement.l1Signature && (
               <a
                 href={`https://solscan.io/tx/${settlement.l1Signature}?cluster=devnet`}

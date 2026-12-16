@@ -1,4 +1,4 @@
-import { useEffect, useRef, type MutableRefObject } from "react";
+import { useLayoutEffect, useRef } from "react";
 import type { GameMode } from "@blind-call/sdk";
 
 export interface PricePoint {
@@ -7,36 +7,38 @@ export interface PricePoint {
 }
 
 interface LiveChartCanvasProps {
-  ticksRef: MutableRefObject<PricePoint[]>;
+  ticks: PricePoint[];
   entryPriceUsd: number | null;
   liqPriceUsd: number | null;
   side: number; // +1 LONG, -1 SHORT, 0 unsealed
   liquidated: boolean;
+  markedPnlBps: number;
   gameMode: GameMode;
 }
 
 /**
- * 60fps 2D HTML5 Canvas market battlefield driven by a mutable `useRef` ring buffer +
- * `requestAnimationFrame` exponential auto-zoom lerp (zero React re-renders per tick).
+ * 60fps 2D HTML5 Canvas market battlefield driven by confirmed snapshot ticks +
+ * `requestAnimationFrame` exponential auto-zoom lerp.
  * Renders right-axis scale, shaded liquidation danger zone, entry/liq callouts,
- * Street 1 | River brass divider, and floating live price tag aligned to the comet head.
+ * and floating live price tag aligned to the comet head.
  */
 export function LiveChartCanvas({
-  ticksRef,
+  ticks,
   entryPriceUsd,
   liqPriceUsd,
   side,
   liquidated,
+  markedPnlBps,
   gameMode,
 }: LiveChartCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const boundsRef = useRef<{ min: number; max: number } | null>(null);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     boundsRef.current = null;
   }, [entryPriceUsd, gameMode]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
     const ctx = canvas.getContext("2d");
@@ -51,9 +53,7 @@ export function LiveChartCanvas({
       canvas.height = Math.max(1, Math.floor(rect.height * dpr));
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     };
-    resize();
-    const ro = new ResizeObserver(resize);
-    ro.observe(canvas);
+    const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
 
     const draw = () => {
       const rect = canvas.getBoundingClientRect();
@@ -77,11 +77,8 @@ export function LiveChartCanvas({
         ctx.stroke();
       }
 
-      const pts = ticksRef.current;
-      if (pts.length === 0) {
-        rafId = requestAnimationFrame(draw);
-        return;
-      }
+      const pts = ticks;
+      if (!pts.length) return;
 
       let rawMin = Infinity;
       let rawMax = -Infinity;
@@ -107,15 +104,15 @@ export function LiveChartCanvas({
       const targetMin = rawMin - span * 0.24;
       const targetMax = rawMax + span * 0.24;
 
-      if (!boundsRef.current) {
+      if (reduced || !boundsRef.current) {
         boundsRef.current = { min: targetMin, max: targetMax };
       } else {
         boundsRef.current.min += (targetMin - boundsRef.current.min) * 0.14;
         boundsRef.current.max += (targetMax - boundsRef.current.max) * 0.14;
       }
 
-      const minP = boundsRef.current.min;
-      const maxP = boundsRef.current.max;
+      const minP = Math.min(boundsRef.current.min, rawMin);
+      const maxP = Math.max(boundsRef.current.max, rawMax);
       const toY = (price: number) =>
         h - padBot - ((price - minP) / Math.max(1e-9, maxP - minP)) * (h - padTop - padBot);
 
@@ -138,10 +135,8 @@ export function LiveChartCanvas({
       }
       ctx.restore();
 
-      const isWinning =
-        !liquidated &&
-        entryPriceUsd !== null &&
-        ((side === 1 && latest >= entryPriceUsd) || (side === -1 && latest <= entryPriceUsd));
+      // After a Flip, include the realized leg when coloring the position.
+      const isWinning = !liquidated && entryPriceUsd !== null && markedPnlBps >= 0;
 
       const lineColor = liquidated
         ? "#fff6d8"
@@ -194,22 +189,6 @@ export function LiveChartCanvas({
         ctx.stroke();
         ctx.setLineDash([]);
 
-        const liqLabel = liquidated
-          ? `LIQ HIT $${liqPriceUsd.toFixed(4)}`
-          : `LIQ $${liqPriceUsd.toFixed(4)}`;
-        ctx.font = '700 10px "JetBrains Mono", monospace';
-        const tw = ctx.measureText(liqLabel).width + 12;
-        const lx = Math.max(6, plotW - tw - 6);
-        const lyBox = side === -1 ? Math.max(4, ly - 20) : Math.min(h - 20, ly + 4);
-        ctx.fillStyle = "rgba(47, 12, 20, 0.94)";
-        ctx.strokeStyle = "#ff5348";
-        ctx.lineWidth = 1;
-        ctx.beginPath();
-        ctx.roundRect(lx, lyBox, tw, 16, 4);
-        ctx.fill();
-        ctx.stroke();
-        ctx.fillStyle = "#ff5348";
-        ctx.fillText(liqLabel, lx + 6, lyBox + 11.5);
         ctx.restore();
       }
 
@@ -310,6 +289,28 @@ export function LiveChartCanvas({
       ctx.fillText(w < 460 ? latest.toFixed(2) : `$${latest.toFixed(3)}`, plotW + 6, pillY + 13);
       ctx.restore();
 
+      if (liqPriceUsd && liqPriceUsd >= minP && liqPriceUsd <= maxP) {
+        ctx.save();
+        const ly = toY(liqPriceUsd);
+        const liqLabel = liquidated
+          ? `LIQ HIT $${liqPriceUsd.toFixed(4)}`
+          : `LIQ $${liqPriceUsd.toFixed(4)}`;
+        ctx.font = '700 10px "JetBrains Mono", monospace';
+        const tw = ctx.measureText(liqLabel).width + 12;
+        const lx = Math.max(6, plotW - tw - 6);
+        const lyBox = side === -1 ? Math.max(4, ly - 20) : Math.min(h - 20, ly + 4);
+        ctx.fillStyle = "rgba(47, 12, 20, 0.94)";
+        ctx.strokeStyle = "#ff5348";
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.roundRect(lx, lyBox, tw, 16, 4);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = "#ff5348";
+        ctx.fillText(liqLabel, lx + 6, lyBox + 11.5);
+        ctx.restore();
+      }
+
       // Paint text last so a crossing wick cannot strike through the entry price.
       if (entryPriceUsd && entryPriceUsd > 0 && entryPriceUsd >= minP && entryPriceUsd <= maxP) {
         ctx.save();
@@ -340,21 +341,33 @@ export function LiveChartCanvas({
             : "LIVE PYTH LAZER · SOL/USD";
       ctx.fillText(watermark, 8, h - 7);
 
-      rafId = requestAnimationFrame(draw);
+      if (Math.abs(targetMin - minP) + Math.abs(targetMax - maxP) > span * 0.001)
+        rafId = requestAnimationFrame(draw);
     };
 
-    rafId = requestAnimationFrame(draw);
+    const repaint = () => {
+      cancelAnimationFrame(rafId);
+      resize();
+      draw();
+    };
+    repaint();
+    const ro = new ResizeObserver(repaint);
+    ro.observe(canvas);
     return () => {
       cancelAnimationFrame(rafId);
       ro.disconnect();
     };
-  }, [ticksRef, entryPriceUsd, liqPriceUsd, side, liquidated, gameMode]);
+  }, [ticks, entryPriceUsd, liqPriceUsd, side, liquidated, markedPnlBps, gameMode]);
 
   return (
     <canvas
       ref={canvasRef}
+      data-price={ticks.at(-1)?.priceUsd}
+      data-entry={entryPriceUsd}
+      data-liq={liqPriceUsd}
+      data-liquidated={liquidated}
       className="w-full h-full block rounded-lg"
-      aria-label="Live SOL/USD Market Chart"
+      aria-label={`SOL/USD ${ticks.at(-1)?.priceUsd.toFixed(4) ?? "pending"}. Entry ${entryPriceUsd?.toFixed(4) ?? "pending"}. Liquidation ${liqPriceUsd?.toFixed(4) ?? "pending"}.`}
     />
   );
 }

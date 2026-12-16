@@ -128,7 +128,13 @@ export function ShowdownModal({
     ],
   ] as const;
   return (
-    <div data-testid="showdown-modal" className={`receipt ${result} ${ghost ? "jackpot" : "standard"}`}>
+    <div data-testid="showdown-modal"
+      data-via={settlement.settledVia}
+      data-vault={settlement.vaultAfter}
+      data-balance-a={settlement.balAAfter}
+      data-balance-b={settlement.balBAfter}
+      data-net={net}
+      data-outcome={table.outcomeCode} className={`receipt ${result} ${ghost ? "jackpot" : "standard"}`}>
       <div className="w-full text-center space-y-3">
         {result === "won" && (
           <div className="collect" aria-hidden="true">
