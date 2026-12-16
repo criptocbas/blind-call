@@ -1091,4 +1091,352 @@ describe("Phase 2C Stabilization — Stall Recovery, Bounded Polling, Duplicate 
     expect(verifyPositionSync(tAfterAFlip, seatAAfterFlip).isSynchronized).toBe(true);
     expect(verifyPositionSync(tAfterAFlip, seatBMarkedAtAFlip).isSynchronized).toBe(true);
   });
+
+  test("coordinates concurrent automatic showdown (delayed success) and manual reconcileSettlement with zero overlapping operations", async () => {
+    const bundle = buildTableBundle(207n, PublicKey.default, PublicKey.default, PublicKey.default);
+    const now = Date.now();
+    const tExpired = mockTable({
+      phase: "street1",
+      handStartedAtMs: now - 35_000,
+      phaseEndsAtMs: now - 2_000,
+    });
+    const tSettled = mockTable({ phase: "settled", settled: true, winnerSeat: 0 });
+
+    let activeTerminalOps = 0;
+    let overlappingOperations = false;
+    let showdownCalls = 0;
+    let waitForSettlementCalls = 0;
+    let reconcileCalls = 0;
+    let settledEvents = 0;
+    let releaseShowdown!: () => void;
+    const showdownGate = new Promise<void>((r) => {
+      releaseShowdown = r;
+    });
+
+    const trackOp = async <T>(fn: () => Promise<T>): Promise<T> => {
+      activeTerminalOps++;
+      if (activeTerminalOps > 1) overlappingOperations = true;
+      try {
+        return await fn();
+      } finally {
+        activeTerminalOps--;
+      }
+    };
+
+    const mockClient = {
+      fetchAtomicHandState: async () => ({
+        slot: 60,
+        fetchedAtMs: now,
+        table: { ...tExpired },
+        seat: mockSeat(),
+        rivalScan: null,
+      }),
+      showdown: async () =>
+        trackOp(async () => {
+          showdownCalls++;
+          await showdownGate;
+          return {
+            step: "showdown",
+            layer: "TEE",
+            signature: "sig-auto-showdown",
+            latencyMs: 55,
+            timestamp: Date.now(),
+          } as ActionReceipt;
+        }),
+      waitForL1Settlement: async () =>
+        trackOp(async () => {
+          waitForSettlementCalls++;
+          await new Promise((r) => setTimeout(r, 20));
+          return { table: tSettled, proof: makeProof("sig-l1-coordinated") };
+        }),
+      reconcileSettlement: async () =>
+        trackOp(async () => {
+          reconcileCalls++;
+          return { table: tSettled, proof: makeProof("sig-l1-should-not-overlap") };
+        }),
+    } as unknown as BlindCallClient;
+
+    const ctrl = new GameplaySessionController({
+      client: mockClient,
+      bundle,
+      mode: "live",
+      initialPythUsd: 100,
+      enableVisualPythStream: false,
+      tickIntervalMs: 60_000,
+      fastSyncIntervalMs: 0,
+      deadlineCheckIntervalMs: 60_000,
+      onEvent: (ev) => {
+        if (ev.type === "settled") settledEvents++;
+      },
+    });
+
+    await ctrl.start();
+    ctrl.stop();
+    (ctrl as unknown as { stopped: boolean }).stopped = false;
+
+    // 1. Automatic expired-hand showdown starts and remains pending
+    const autoPromise = ctrl.runDeadlineCheckOnce();
+    await new Promise((r) => setTimeout(r, 15));
+    expect(showdownCalls).toBe(1);
+
+    // 2. Manual reconcileSettlement() starts while automatic showdown is still pending!
+    const manualPromiseA = ctrl.reconcileSettlement();
+    const manualPromiseB = ctrl.reconcileSettlement();
+    await new Promise((r) => setTimeout(r, 15));
+
+    // Must NOT have started client.reconcileSettlement or waitForL1Settlement yet!
+    expect(overlappingOperations).toBe(false);
+    expect(reconcileCalls).toBe(0);
+    expect(waitForSettlementCalls).toBe(0);
+
+    // 3. Release pending automatic showdown -> manual recovery takes over L1 wait cleanly
+    releaseShowdown();
+    const [, snapA, snapB] = await Promise.all([autoPromise, manualPromiseA, manualPromiseB]);
+
+    expect(overlappingOperations).toBe(false);
+    expect(showdownCalls).toBe(1);
+    expect(waitForSettlementCalls).toBe(1);
+    expect(reconcileCalls).toBe(0);
+    expect(settledEvents).toBe(1);
+    expect(snapA.stage).toBe("finished");
+    expect(snapB.settlement?.l1Signature).toBe("sig-l1-coordinated");
+  });
+
+  test("coordinates failed pending automatic showdown with manual recovery across outage and reconnect", async () => {
+    const bundle = buildTableBundle(208n, PublicKey.default, PublicKey.default, PublicKey.default);
+    const now = Date.now();
+    const tExpired = mockTable({
+      phase: "street1",
+      handStartedAtMs: now - 35_000,
+      phaseEndsAtMs: now - 3_000,
+    });
+    const tSettled = mockTable({ phase: "settled", settled: true, winnerSeat: 1 });
+
+    let offline = true;
+    let activeTerminalOps = 0;
+    let overlappingOperations = false;
+    let showdownCalls = 0;
+    let reconcileCalls = 0;
+    let settledEvents = 0;
+    let rejectShowdown!: (err: Error) => void;
+    const showdownGate = new Promise<void>((_, rej) => {
+      rejectShowdown = rej;
+    });
+
+    const trackOp = async <T>(fn: () => Promise<T>): Promise<T> => {
+      activeTerminalOps++;
+      if (activeTerminalOps > 1) overlappingOperations = true;
+      try {
+        return await fn();
+      } finally {
+        activeTerminalOps--;
+      }
+    };
+
+    const mockClient = {
+      fetchAtomicHandState: async () => ({
+        slot: 70,
+        fetchedAtMs: now,
+        table: { ...tExpired },
+        seat: mockSeat(),
+        rivalScan: null,
+      }),
+      fetchTable: async () => {
+        throw new Error("RPC still unreachable");
+      },
+      showdown: async () =>
+        trackOp(async () => {
+          showdownCalls++;
+          await showdownGate;
+          return {
+            step: "showdown",
+            layer: "TEE",
+            signature: "unreachable",
+            latencyMs: 0,
+            timestamp: Date.now(),
+          } as ActionReceipt;
+        }),
+      reconcileSettlement: async () =>
+        trackOp(async () => {
+          reconcileCalls++;
+          await new Promise((r) => setTimeout(r, 15));
+          if (offline) {
+            throw new Error("Still offline during manual recovery");
+          }
+          return { table: tSettled, proof: makeProof("sig-l1-post-reconnect") };
+        }),
+      waitForL1Settlement: async () => {
+        throw new Error("Should not call waitForL1Settlement after failed showdown");
+      },
+    } as unknown as BlindCallClient;
+
+    const ctrl = new GameplaySessionController({
+      client: mockClient,
+      bundle,
+      mode: "live",
+      initialPythUsd: 100,
+      enableVisualPythStream: false,
+      tickIntervalMs: 60_000,
+      fastSyncIntervalMs: 0,
+      deadlineCheckIntervalMs: 60_000,
+      onEvent: (ev) => {
+        if (ev.type === "settled") settledEvents++;
+      },
+    });
+
+    await ctrl.start();
+    ctrl.stop();
+    (ctrl as unknown as { stopped: boolean }).stopped = false;
+
+    // 1. Automatic showdown hangs during outage
+    const autoPromise = ctrl.runDeadlineCheckOnce();
+    await new Promise((r) => setTimeout(r, 15));
+
+    // 2. Manual reconcileSettlement starts while automatic showdown is still pending
+    const firstManual = ctrl.reconcileSettlement();
+    await new Promise((r) => setTimeout(r, 15));
+    expect(overlappingOperations).toBe(false);
+    expect(reconcileCalls).toBe(0);
+
+    // 3. Pending automatic showdown fails (offline); manual recovery then runs sequentially & also fails offline
+    rejectShowdown(new Error("503 TEE offline"));
+    await autoPromise;
+    await expect(firstManual).rejects.toThrow("Still offline during manual recovery");
+    expect(overlappingOperations).toBe(false);
+    expect(showdownCalls).toBe(1);
+    expect(reconcileCalls).toBe(1);
+    expect(settledEvents).toBe(0);
+    expect(ctrl.getSnapshot().stage).toBe("settling");
+    expect(ctrl.getSnapshot().settlementError).toContain("Still offline");
+
+    // 4. Connectivity returns -> second manual recovery succeeds with exactly one payout!
+    offline = false;
+    const recoveredSnap = await ctrl.reconcileSettlement();
+    const idempotentSnap = await ctrl.reconcileSettlement();
+    expect(overlappingOperations).toBe(false);
+    expect(reconcileCalls).toBe(2);
+    expect(settledEvents).toBe(1);
+    expect(recoveredSnap.stage).toBe("finished");
+    expect(recoveredSnap.settlement?.l1Signature).toBe("sig-l1-post-reconnect");
+    expect(idempotentSnap.settlement?.l1Signature).toBe("sig-l1-post-reconnect");
+  });
+
+  test("manual reconcileSettlement joins already in-flight automatic finalizeSettlement without redundant calls", async () => {
+    const bundle = buildTableBundle(209n, PublicKey.default, PublicKey.default, PublicKey.default);
+    const now = Date.now();
+    const tExpired = mockTable({
+      phase: "street1",
+      handStartedAtMs: now - 35_000,
+      phaseEndsAtMs: now - 1_500,
+    });
+    const tSettled = mockTable({ phase: "settled", settled: true, winnerSeat: 0 });
+
+    let activeSettlementOps = 0;
+    let overlappingOperations = false;
+    let waitForSettlementCalls = 0;
+    let reconcileCalls = 0;
+    let settledEvents = 0;
+    let releaseSettlement!: () => void;
+    const settlementGate = new Promise<void>((r) => {
+      releaseSettlement = r;
+    });
+
+    const mockClient = {
+      fetchAtomicHandState: async () => ({
+        slot: 80,
+        fetchedAtMs: now,
+        table: { ...tExpired },
+        seat: mockSeat(),
+        rivalScan: null,
+      }),
+      showdown: async () => ({
+        step: "showdown",
+        layer: "TEE",
+        signature: "sig-showdown-fast",
+        latencyMs: 25,
+        timestamp: Date.now(),
+      }) as ActionReceipt,
+      waitForL1Settlement: async () => {
+        activeSettlementOps++;
+        if (activeSettlementOps > 1) overlappingOperations = true;
+        waitForSettlementCalls++;
+        try {
+          await settlementGate;
+          return { table: tSettled, proof: makeProof("sig-l1-joined") };
+        } finally {
+          activeSettlementOps--;
+        }
+      },
+      reconcileSettlement: async () => {
+        reconcileCalls++;
+        return { table: tSettled, proof: makeProof("sig-l1-redundant") };
+      },
+    } as unknown as BlindCallClient;
+
+    const ctrl = new GameplaySessionController({
+      client: mockClient,
+      bundle,
+      mode: "live",
+      initialPythUsd: 100,
+      enableVisualPythStream: false,
+      tickIntervalMs: 60_000,
+      fastSyncIntervalMs: 0,
+      deadlineCheckIntervalMs: 60_000,
+      onEvent: (ev) => {
+        if (ev.type === "settled") settledEvents++;
+      },
+    });
+
+    await ctrl.start();
+    ctrl.stop();
+    (ctrl as unknown as { stopped: boolean }).stopped = false;
+
+    // Automatic showdown finishes quickly and enters finalizeSettlement (waiting on settlementGate)
+    await ctrl.runDeadlineCheckOnce();
+    await new Promise((r) => setTimeout(r, 15));
+    expect(waitForSettlementCalls).toBe(1);
+    expect(ctrl.getSnapshot().stage).toBe("settling");
+
+    // Manual reconcileSettlement joins the in-flight finalizeSettlement promise
+    const joinedPromise = ctrl.reconcileSettlement();
+    releaseSettlement();
+    const snap = await joinedPromise;
+
+    expect(overlappingOperations).toBe(false);
+    expect(waitForSettlementCalls).toBe(1);
+    expect(reconcileCalls).toBe(0);
+    expect(settledEvents).toBe(1);
+    expect(snap.stage).toBe("finished");
+    expect(snap.settlement?.l1Signature).toBe("sig-l1-joined");
+  });
+
+  test("generated JSON and TypeScript IDL artifacts stay structurally synchronized", async () => {
+    const fs = await import("node:fs");
+    const path = await import("node:path");
+    const idlDir = path.resolve(import.meta.dir, "../src/idl");
+    const jsonIdl = JSON.parse(fs.readFileSync(path.join(idlDir, "blind_call.json"), "utf8"));
+    const tsSource = fs.readFileSync(path.join(idlDir, "blind_call.ts"), "utf8");
+    const tsJsonMatch = tsSource.match(/export type BlindCall = (\{[\s\S]*\});\s*$/);
+    expect(tsJsonMatch).not.toBeNull();
+    const tsIdl = JSON.parse(tsJsonMatch![1]);
+
+    const toCamel = (s: string) => s.replace(/_([a-z0-9])/g, (_, c: string) => c.toUpperCase());
+
+    expect(tsIdl.address).toBe(jsonIdl.address);
+    expect(tsIdl.instructions.length).toBe(jsonIdl.instructions.length);
+
+    for (let i = 0; i < jsonIdl.instructions.length; i++) {
+      const jIx = jsonIdl.instructions[i];
+      const tIx = tsIdl.instructions[i];
+      expect(tIx.name).toBe(toCamel(jIx.name));
+      expect(tIx.discriminator).toEqual(jIx.discriminator);
+      expect(tIx.accounts.map((a: { name: string }) => a.name)).toEqual(
+        jIx.accounts.map((a: { name: string }) => toCamel(a.name))
+      );
+    }
+
+    const flipIx = tsIdl.instructions.find((ix: { name: string }) => ix.name === "flipSides");
+    expect(flipIx).toBeDefined();
+    expect(flipIx.accounts.map((a: { name: string }) => a.name)).toContain("otherSeatSecret");
+  });
 });

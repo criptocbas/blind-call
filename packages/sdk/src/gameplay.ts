@@ -445,8 +445,9 @@ export class GameplaySessionController {
   private fastSyncBusy = false;
   private actionBusy = false;
   private showdownFired = false;
-  private showdownInFlight: Promise<void> | null = null;
+  private showdownInFlight: Promise<boolean> | null = null;
   private lastShowdownAttemptMs = 0;
+  private manualRecoveryRequested = false;
   private settlementInFlight: Promise<GameplayStateSnapshot> | null = null;
   private finalized = false;
   private autoSealFired = false;
@@ -724,24 +725,47 @@ export class GameplaySessionController {
     if (!caps.canFold) {
       throw new Error(caps.blockedReasons.fold ?? "Fold is currently unavailable.");
     }
-    if (this.actionBusy || this.showdownFired) return this.currentSnapshot;
+    if (this.actionBusy || this.showdownFired || this.showdownInFlight || this.settlementInFlight) {
+      return this.currentSnapshot;
+    }
     this.actionBusy = true;
     this.showdownFired = true;
     this.emitSnapshot(Date.now());
     const tStart = Date.now();
+    let foldError: unknown = null;
+    const foldRun = (async (): Promise<boolean> => {
+      try {
+        const receipt = await this.client.fold(this.bundle);
+        this.recordReceipt(receipt);
+        return true;
+      } catch (err) {
+        const check = await this.client.fetchTable(this.bundle.tablePda, "TEE").catch(() => null);
+        if (!check || check.phase === "settling" || check.phase === "settled") {
+          return true;
+        }
+        if (!this.manualRecoveryRequested && !this.settlementInFlight) {
+          this.showdownFired = false;
+        }
+        foldError = err;
+        return false;
+      } finally {
+        this.showdownInFlight = null;
+      }
+    })();
+
+    this.showdownInFlight = foldRun;
     try {
-      const receipt = await this.client.fold(this.bundle);
-      this.recordReceipt(receipt);
-      await this.finalizeSettlement(tStart);
-      return this.currentSnapshot;
-    } catch (err) {
-      const check = await this.client.fetchTable(this.bundle.tablePda, "TEE").catch(() => null);
-      if (!check || check.phase === "settling" || check.phase === "settled") {
-        await this.finalizeSettlement(tStart);
+      const transitioned = await foldRun;
+      if (transitioned) {
+        if (!this.finalized && !this.settlementInFlight && !this.manualRecoveryRequested) {
+          await this.finalizeSettlement(tStart);
+        } else if (this.settlementInFlight) {
+          await this.settlementInFlight;
+        }
         return this.currentSnapshot;
       }
-      this.showdownFired = false;
-      throw err;
+      if (foldError) throw foldError;
+      return this.currentSnapshot;
     } finally {
       this.actionBusy = false;
       this.emitSnapshot(Date.now());
@@ -825,6 +849,7 @@ export class GameplaySessionController {
     if (this.settlementInFlight) {
       return this.settlementInFlight;
     }
+    this.manualRecoveryRequested = true;
     this.stop();
     this.showdownFired = true;
     this.stage = "settling";
@@ -835,12 +860,24 @@ export class GameplaySessionController {
 
     const run = (async (): Promise<GameplayStateSnapshot> => {
       try {
-        const { table, proof } = await this.client.reconcileSettlement(
-          this.bundle,
-          this.settlingStartedAtMs,
-          undefined,
-          { isTurboReplay: this.isTurboOnchain }
-        );
+        // Coordinate cleanly with any already-running automatic showdown or fold so
+        // terminal TEE/L1 recovery operations NEVER overlap concurrently!
+        let transitionedByInFlightOp = false;
+        if (this.showdownInFlight) {
+          transitionedByInFlightOp = await this.showdownInFlight;
+        }
+        if (this.finalized && this.settlement) {
+          return this.currentSnapshot;
+        }
+
+        const { table, proof } = transitionedByInFlightOp
+          ? await this.client.waitForL1Settlement(this.bundle, this.settlingStartedAtMs)
+          : await this.client.reconcileSettlement(
+              this.bundle,
+              this.settlingStartedAtMs,
+              undefined,
+              { isTurboReplay: this.isTurboOnchain }
+            );
         this.table = table;
         this.settlement = proof;
         this.stage = "finished";
@@ -858,6 +895,7 @@ export class GameplaySessionController {
         throw err;
       } finally {
         this.settlementInFlight = null;
+        this.manualRecoveryRequested = false;
       }
     })();
 
@@ -1135,13 +1173,17 @@ export class GameplaySessionController {
   /**
    * Single-flight expired-hand finalization: executes `showdown` on TEE, checks both TEE
    * and L1 on error, and guarantees duplicate-free transition into L1 settlement.
+   * Coordinates with manual `reconcileSettlement()` via `showdownInFlight` and
+   * `manualRecoveryRequested` so terminal operations NEVER overlap.
    */
   private async triggerExpiredShowdown(): Promise<void> {
-    if (this.showdownFired || this.finalized || this.showdownInFlight) return;
+    if (this.showdownFired || this.finalized || this.showdownInFlight || this.settlementInFlight) {
+      return;
+    }
     this.lastShowdownAttemptMs = Date.now();
     this.showdownFired = true;
 
-    const run = (async () => {
+    const run = (async (): Promise<boolean> => {
       const tStart = Date.now();
       try {
         const r = await withTimeout(
@@ -1150,8 +1192,10 @@ export class GameplaySessionController {
           "showdown"
         );
         this.recordReceipt(r);
-        void this.finalizeSettlement(tStart);
-        return;
+        if (!this.finalized && !this.settlementInFlight && !this.manualRecoveryRequested) {
+          void this.finalizeSettlement(tStart);
+        }
+        return true;
       } catch (err) {
         const errMsg = err instanceof Error ? err.message : String(err);
         // Probe BOTH TEE and L1 before releasing the showdown latch!
@@ -1166,8 +1210,10 @@ export class GameplaySessionController {
 
         if (teeCheck && (teeCheck.phase === "settling" || teeCheck.phase === "settled")) {
           this.table = teeCheck;
-          void this.finalizeSettlement(tStart);
-          return;
+          if (!this.finalized && !this.settlementInFlight && !this.manualRecoveryRequested) {
+            void this.finalizeSettlement(tStart);
+          }
+          return true;
         }
 
         const l1Check =
@@ -1181,14 +1227,19 @@ export class GameplaySessionController {
 
         if (l1Check && (l1Check.settled || l1Check.phase === "settling" || l1Check.phase === "settled")) {
           this.table = l1Check;
-          void this.finalizeSettlement(tStart);
-          return;
+          if (!this.finalized && !this.settlementInFlight && !this.manualRecoveryRequested) {
+            void this.finalizeSettlement(tStart);
+          }
+          return true;
         }
 
-        // Neither TEE nor L1 confirmed settlement yet: release latch so watchdog retries on reconnect
-        // AND expose explicit user recovery controls after prolonged stall!
-        this.showdownFired = false;
-        this.recordPollFailure(`Showdown retry pending: ${errMsg}`);
+        // Neither TEE nor L1 confirmed settlement yet:
+        // If manual recovery already took ownership, keep showdownFired latched and hand off cleanly.
+        if (!this.manualRecoveryRequested && !this.settlementInFlight) {
+          this.showdownFired = false;
+          this.recordPollFailure(`Showdown retry pending: ${errMsg}`);
+        }
+        return false;
       } finally {
         this.showdownInFlight = null;
       }
