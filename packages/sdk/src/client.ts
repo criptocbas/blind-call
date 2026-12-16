@@ -41,6 +41,10 @@ import {
   findL1SettlementTx,
   probeTeeAccountRead,
 } from "./tee";
+import {
+  GUIDED_GHOST_BASE_CURVE_BPS,
+  getGuidedGhostCurveBpsV2,
+} from "./guided";
 import idl from "./idl/blind_call.json";
 
 export const CHIP_UNIT = 10 ** CHIP_DECIMALS;
@@ -193,6 +197,26 @@ export interface MarketTelemetry {
   visualVsAuthLastDivergenceBps: number | null;
 }
 
+export interface AtomicHandState {
+  slot: number;
+  fetchedAtMs: number;
+  table: TableState | null;
+  seat: SeatSecretState | null;
+  rivalScan: ScanIntelState | null;
+}
+
+export interface PreparationTimings {
+  pythAndBlockhashMs: number;
+  createAndJoinMs: number;
+  createAndJoinBatched: boolean;
+  delegateBatchesMs: number;
+  teeSyncWaitMs: number;
+  teeSyncPolls: number;
+  initPermissionsMs: number;
+  initPermissionsBatched: boolean;
+  totalPrepMs: number;
+}
+
 /**
  * Curated Turbo Volatility Replay multiplier paths (in bps delta from start price)
  * for clearly-labeled `TURBO VOL REPLAY` mode — includes authentic sharp liquidation
@@ -209,15 +233,14 @@ export const TURBO_REPLAY_CURVES_BPS: number[][] = [
 
 /**
  * Explicitly-labeled Guided Ghost Bluff Demo curve:
- * Triggers a swift transient liquidation wick (-13.5 bps for LONG, +13.5 bps for SHORT)
+ * Triggers a swift transient liquidation wick (-14.5 bps for LONG, +14.5 bps for SHORT)
  * that silently liquidates a 1000x position inside Intel TDX, followed immediately by a
  * strong V-shaped recovery so the player's Ghost Raise looks completely convincing!
  */
 export function getGuidedGhostCurveBps(playerSide: number): number[] {
-  const dir = playerSide === -1 ? -1 : 1; // +1 LONG (wick down, recover up), -1 SHORT (wick up, recover down)
-  const base = [-3, -13.5, -6, 5, 14, 20, 24, 22, 26, 29, 27, 31, 28, 30, 32, 29, 31, 33, 30, 32];
-  return base.map((v) => v * dir);
+  return getGuidedGhostCurveBpsV2(playerSide === -1 ? -1 : 1);
 }
+export { GUIDED_GHOST_BASE_CURVE_BPS };
 
 function enumKey<T extends string>(obj: Record<string, unknown>): T {
   const keys = Object.keys(obj);
@@ -353,11 +376,12 @@ async function sendSignedTx(
   ixs: TransactionInstruction[],
   payer: Keypair,
   signers: Keypair[],
-  skipPreflight: boolean
+  skipPreflight: boolean,
+  prefetchedBlockhash?: { blockhash: string; lastValidBlockHeight: number }
 ): Promise<{ signature: string; latencyMs: number }> {
   const t0 = performance.now();
   const { blockhash, lastValidBlockHeight } =
-    await conn.getLatestBlockhash("confirmed");
+    prefetchedBlockhash ?? (await conn.getLatestBlockhash("confirmed"));
   const tx = new Transaction({
     feePayer: payer.publicKey,
     blockhash,
@@ -461,15 +485,94 @@ export class BlindCallClient {
     return raw ? parseScanIntel(raw) : null;
   }
 
+  /**
+   * Atomically fetches `Table`, caller's private `SeatSecret`, and (optionally) opponent's
+   * `ScanIntel` in a SINGLE `getMultipleAccountsInfoAndContext` RPC call from the exact same
+   * TEE slot — guaranteeing 0-tick lag between authoritative market price, marked PnL, and
+   * silent liquidation status!
+   */
+  async fetchAtomicHandState(
+    bundle: TableBundle,
+    seatIdx: 0 | 1,
+    options?: { includeRivalScan?: boolean }
+  ): Promise<AtomicHandState> {
+    const mySeatPda = seatIdx === 0 ? bundle.seatAPda : bundle.seatBPda;
+    const oppScanPda = seatIdx === 0 ? bundle.scanBPda : bundle.scanAPda;
+    const keys = options?.includeRivalScan
+      ? [bundle.tablePda, mySeatPda, oppScanPda]
+      : [bundle.tablePda, mySeatPda];
+
+    const res = await this.teeConnection.getMultipleAccountsInfoAndContext(
+      keys,
+      "confirmed"
+    );
+    const fetchedAtMs = Date.now();
+    const [tableInfo, seatInfo, scanInfo] = res.value;
+    const coder = this.teeProgram.coder.accounts;
+
+    let table: TableState | null = null;
+    if (tableInfo?.data && tableInfo.data.length > 8) {
+      table = parseTable(
+        coder.decode("table", Buffer.from(tableInfo.data)) as Record<string, unknown>
+      );
+    }
+
+    let seat: SeatSecretState | null = null;
+    if (seatInfo?.data && seatInfo.data.length > 8) {
+      seat = parseSeatSecret(
+        coder.decode("seatSecret", Buffer.from(seatInfo.data)) as Record<string, unknown>
+      );
+    }
+
+    let rivalScan: ScanIntelState | null = null;
+    if (scanInfo?.data && scanInfo.data.length > 8) {
+      rivalScan = parseScanIntel(
+        coder.decode("scanIntel", Buffer.from(scanInfo.data)) as Record<string, unknown>
+      );
+    }
+
+    return {
+      slot: res.context.slot,
+      fetchedAtMs,
+      table,
+      seat,
+      rivalScan,
+    };
+  }
+
+  /**
+   * Executes `tick_market` on TEE and immediately fetches a single-slot atomic snapshot
+   * of `[Table, SeatSecret, ScanIntel]` so market tick, PnL, and liquidation stay 100% in sync.
+   */
+  async tickMarketAndSync(
+    bundle: TableBundle,
+    seatIdx: 0 | 1,
+    isTurboReplay: boolean,
+    turboPriceE8?: bigint,
+    options?: { includeRivalScan?: boolean }
+  ): Promise<{ receipt: ActionReceipt; snapshot: AtomicHandState }> {
+    const receipt = await this.tickMarket(bundle, isTurboReplay, turboPriceE8);
+    const snapshot = await this.fetchAtomicHandState(bundle, seatIdx, options);
+    return { receipt, snapshot };
+  }
+
   async getChipBalance(ata: PublicKey): Promise<number> {
     const acct = await getAccount(this.l1Connection, ata, "confirmed");
     return Number(acct.amount);
   }
 
   /**
-   * Creates a 1v1 Bot or PvP table on L1, joins Player B (in Bot mode), delegates
-   * all 6 PDAs in 3 batched L1 transactions, and initializes ER permissions on `devnet-tee`
-   * (transitioning `Preparing -> Sealing` with a fresh full 5s position-selection clock!).
+   * Creates a 1v1 Bot table on L1, seats Player B, delegates all 6 PDAs in 3 concurrent
+   * L1 transactions, and initializes ER permissions on `devnet-tee` (transitioning
+   * `Preparing -> Sealing` with a fresh full 5s position-selection clock!).
+   *
+   * Phase 2C Preparation Pipeline Optimizations:
+   *  1. Parallel Pyth seed read + L1 blockhash prefetch
+   *  2. Atomic single-tx `create_table + join_table` (saves 1 full Devnet L1 confirmation round!)
+   *  3. Shared blockhash across all 3 concurrent delegation batches (fewer RPC calls)
+   *  4. 120ms fast TEE propagation polling (down from 350ms)
+   *  5. Atomic single-tx `init_seat_permissions(0) + init_seat_permissions(1)` on TEE
+   *     (removes sequential ER round-trip & 250ms artificial sleep!)
    */
   async setupBotHand(params: {
     tableId: bigint;
@@ -484,90 +587,72 @@ export class BlindCallClient {
     anteChips?: number;
     scanFeeChips?: number;
     onProgress?: (stage: string, receipt?: ActionReceipt) => void;
-  }): Promise<{ bundle: TableBundle; receipts: ActionReceipt[]; initialPythUsd: number }> {
+  }): Promise<{
+    bundle: TableBundle;
+    receipts: ActionReceipt[];
+    initialPythUsd: number;
+    timings: PreparationTimings;
+  }> {
+    const tTotalStart = performance.now();
     const receipts: ActionReceipt[] = [];
     const bundle = buildTableBundle(params.tableId, params.mint, params.ataA, params.ataB);
     const deposit = (params.depositChips ?? DEFAULT_DEPOSIT_CHIPS) * CHIP_UNIT;
     const ante = (params.anteChips ?? DEFAULT_ANTE_CHIPS) * CHIP_UNIT;
     const scanFee = (params.scanFeeChips ?? DEFAULT_SCAN_FEE_CHIPS) * CHIP_UNIT;
 
-    const livePyth = await this.readLivePythSolUsd();
-    params.onProgress?.("Creating escrow table on Solana Devnet...");
+    const tPythStart = performance.now();
+    const [livePyth, createBlockhash] = await Promise.all([
+      this.readLivePythSolUsd(),
+      this.l1Connection.getLatestBlockhash("confirmed"),
+    ]);
+    const pythAndBlockhashMs = Math.round(performance.now() - tPythStart);
+    params.onProgress?.("Creating escrow table & seating Onchain Bot on Solana Devnet...");
 
-    const createIx = await this.l1Program.methods
-      .createTable(
-        new BN(params.tableId.toString()),
-        this.burner.publicKey,
-        new BN(deposit),
-        new BN(ante),
-        new BN(scanFee),
-        params.isTurboReplay,
-        true,
-        new BN(livePyth.priceE8.toString())
-      )
-      .accountsPartial({
-        authorityA: this.authority.publicKey,
-        mint: params.mint,
-        authorityAAta: params.ataA,
-        table: bundle.tablePda,
-        vaultAuth: bundle.vaultAuthPda,
-        tableVault: bundle.tableVaultPda,
-        seatSecretA: bundle.seatAPda,
-        scanIntelA: bundle.scanAPda,
-        priceFeed: bundle.priceFeedPda,
-        tokenProgram: TOKEN_PROGRAM_ID,
-        systemProgram: SystemProgram.programId,
-      })
-      .instruction();
+    const [createIx, joinIx] = await Promise.all([
+      this.l1Program.methods
+        .createTable(
+          new BN(params.tableId.toString()),
+          this.burner.publicKey,
+          new BN(deposit),
+          new BN(ante),
+          new BN(scanFee),
+          params.isTurboReplay,
+          true,
+          new BN(livePyth.priceE8.toString())
+        )
+        .accountsPartial({
+          authorityA: this.authority.publicKey,
+          mint: params.mint,
+          authorityAAta: params.ataA,
+          table: bundle.tablePda,
+          vaultAuth: bundle.vaultAuthPda,
+          tableVault: bundle.tableVaultPda,
+          seatSecretA: bundle.seatAPda,
+          scanIntelA: bundle.scanAPda,
+          priceFeed: bundle.priceFeedPda,
+          tokenProgram: TOKEN_PROGRAM_ID,
+          systemProgram: SystemProgram.programId,
+        })
+        .instruction(),
+      params.botTeeClient.l1Program.methods
+        .joinTable(params.botBurner.publicKey)
+        .accountsPartial({
+          authorityB: params.botAuthority.publicKey,
+          table: bundle.tablePda,
+          authorityBAta: params.ataB,
+          tableVault: bundle.tableVaultPda,
+          seatSecretB: bundle.seatBPda,
+          scanIntelB: bundle.scanBPda,
+          tokenProgram: TOKEN_PROGRAM_ID,
+          systemProgram: SystemProgram.programId,
+        })
+        .instruction(),
+    ]);
 
-    const joinIx = await params.botTeeClient.l1Program.methods
-      .joinTable(params.botBurner.publicKey)
-      .accountsPartial({
-        authorityB: params.botAuthority.publicKey,
-        table: bundle.tablePda,
-        authorityBAta: params.ataB,
-        tableVault: bundle.tableVaultPda,
-        seatSecretB: bundle.seatBPda,
-        scanIntelB: bundle.scanBPda,
-        tokenProgram: TOKEN_PROGRAM_ID,
-        systemProgram: SystemProgram.programId,
-      })
-      .instruction();
-
-    // Send create_table + join_table in two clean L1 txs (avoids legacy tx size overflow)
-    const rCreate = await sendSignedTx(
-      this.l1Connection,
-      [createIx],
-      this.authority,
-      [this.authority],
-      false
-    );
-    const recCreate: ActionReceipt = {
-      step: "create_table",
-      layer: "L1",
-      ...rCreate,
-      timestamp: Date.now(),
-    };
-    receipts.push(recCreate);
-    params.onProgress?.("Seating authenticated Onchain Bot...", recCreate);
-
-    const rJoin = await sendSignedTx(
-      this.l1Connection,
-      [joinIx],
-      params.botAuthority,
-      [params.botAuthority],
-      false
-    );
-    const recJoin: ActionReceipt = {
-      step: "join_table",
-      layer: "L1",
-      ...rJoin,
-      timestamp: Date.now(),
-    };
-    receipts.push(recJoin);
-    params.onProgress?.("Delegating 6 PDAs to Intel TDX enclave...", recJoin);
-
-    // Batch delegations in pairs (3 concurrent L1 txs instead of 6 sequential!)
+    // Optimization #1: Combine create_table + join_table into ONE atomic L1 tx (~850 bytes << 1232B)!
+    // Pre-build delegation instructions in parallel while create+join confirms.
+    const tCreateStart = performance.now();
+    let createAndJoinBatched = true;
     const pairs: Array<Array<[string, Record<string, unknown>, PublicKey]>> = [
       [
         ["Table", { table: {} }, bundle.tablePda],
@@ -582,10 +667,9 @@ export class BlindCallClient {
         ["ScanIntelB", { scanIntelB: {} }, bundle.scanBPda],
       ],
     ];
-
-    const delegateReceipts = await Promise.all(
-      pairs.map(async (pair, idx) => {
-        const ixs = await Promise.all(
+    const delegationIxBatchesPromise = Promise.all(
+      pairs.map((pair) =>
+        Promise.all(
           pair.map(([, kindArg, pda]) =>
             this.l1Program.methods
               .delegatePda(
@@ -597,13 +681,80 @@ export class BlindCallClient {
               .accountsPartial({ payer: this.authority.publicKey, pda })
               .instruction()
           )
-        );
+        )
+      )
+    );
+
+    try {
+      const rCombined = await sendSignedTx(
+        this.l1Connection,
+        [createIx, joinIx],
+        this.authority,
+        [this.authority, params.botAuthority],
+        false,
+        createBlockhash
+      );
+      const recCombined: ActionReceipt = {
+        step: "create_and_join_table",
+        layer: "L1",
+        ...rCombined,
+        timestamp: Date.now(),
+      };
+      receipts.push(recCombined);
+      params.onProgress?.("Delegating 6 PDAs to Intel TDX enclave...", recCombined);
+    } catch {
+      // Safe fallback to sequential create_table -> join_table if RPC rejects combined tx
+      createAndJoinBatched = false;
+      const rCreate = await sendSignedTx(
+        this.l1Connection,
+        [createIx],
+        this.authority,
+        [this.authority],
+        false
+      );
+      const recCreate: ActionReceipt = {
+        step: "create_table",
+        layer: "L1",
+        ...rCreate,
+        timestamp: Date.now(),
+      };
+      receipts.push(recCreate);
+      params.onProgress?.("Seating authenticated Onchain Bot...", recCreate);
+
+      const rJoin = await sendSignedTx(
+        this.l1Connection,
+        [joinIx],
+        params.botAuthority,
+        [params.botAuthority],
+        false
+      );
+      const recJoin: ActionReceipt = {
+        step: "join_table",
+        layer: "L1",
+        ...rJoin,
+        timestamp: Date.now(),
+      };
+      receipts.push(recJoin);
+      params.onProgress?.("Delegating 6 PDAs to Intel TDX enclave...", recJoin);
+    }
+    const createAndJoinMs = Math.round(performance.now() - tCreateStart);
+
+    // Optimization #2: Reuse ONE fresh L1 blockhash across all 3 concurrent delegation batches!
+    const tDelStart = performance.now();
+    const [delegationIxBatches, delBlockhash] = await Promise.all([
+      delegationIxBatchesPromise,
+      this.l1Connection.getLatestBlockhash("confirmed"),
+    ]);
+
+    const delegateReceipts = await Promise.all(
+      delegationIxBatches.map(async (ixs, idx) => {
         const res = await sendSignedTx(
           this.l1Connection,
           ixs,
           this.authority,
           [this.authority],
-          false
+          false,
+          delBlockhash
         );
         return {
           step: `delegate_batch_${idx + 1}`,
@@ -614,39 +765,99 @@ export class BlindCallClient {
       })
     );
     receipts.push(...delegateReceipts);
+    const delegateBatchesMs = Math.round(performance.now() - tDelStart);
 
+    // Optimization #3: Fast 120ms TEE propagation polling (check immediately at t=0!)
     params.onProgress?.("Syncing private Intel TDX enclave...");
-    // Wait until TEE validator observes all 6 delegated PDAs (batches 1..3 ran concurrently)
-    for (let i = 0; i < 25; i++) {
+    const tSyncStart = performance.now();
+    let teeSyncPolls = 0;
+    const pdaList = [
+      bundle.tablePda,
+      bundle.priceFeedPda,
+      bundle.seatAPda,
+      bundle.scanAPda,
+      bundle.seatBPda,
+      bundle.scanBPda,
+    ];
+    for (let i = 0; i < 60; i++) {
+      teeSyncPolls++;
       const infos = await this.teeConnection
-        .getMultipleAccountsInfo([
-          bundle.tablePda,
-          bundle.priceFeedPda,
-          bundle.seatAPda,
-          bundle.scanAPda,
-          bundle.seatBPda,
-          bundle.scanBPda,
-        ])
+        .getMultipleAccountsInfo(pdaList, "confirmed")
         .catch(() => null);
       if (infos && infos.every((acct) => acct !== null)) break;
-      await new Promise((r) => setTimeout(r, 350));
+      await new Promise((r) => setTimeout(r, 120));
+    }
+    const teeSyncWaitMs = Math.round(performance.now() - tSyncStart);
+
+    // Optimization #4: Combine BOTH seats' init_seat_permissions into ONE atomic TEE tx!
+    // (InitSeatPermissions requires no authority signer — each PDA signs its own permission CPI.)
+    params.onProgress?.("Sealing Intel TDX ACL permissions...");
+    const tPermStart = performance.now();
+    let initPermissionsBatched = true;
+    let lastPermRec: ActionReceipt;
+    try {
+      const [permAIx, permBIx] = await Promise.all([
+        this.buildInitSeatPermissionsIx(bundle, 0),
+        this.buildInitSeatPermissionsIx(bundle, 1),
+      ]);
+      const res = await sendSignedTx(
+        this.teeConnection,
+        [permAIx, permBIx],
+        this.burner,
+        [this.burner],
+        true
+      );
+      lastPermRec = {
+        step: "init_permissions_AB",
+        layer: "TEE",
+        ...res,
+        timestamp: Date.now(),
+      };
+      receipts.push(lastPermRec);
+    } catch {
+      initPermissionsBatched = false;
+      const permARec = await this.initSeatPermissions(bundle, 0);
+      receipts.push(permARec);
+      const permBRec = await params.botTeeClient.initSeatPermissions(bundle, 1);
+      receipts.push(permBRec);
+      lastPermRec = permBRec;
+    }
+    const initPermissionsMs = Math.round(performance.now() - tPermStart);
+
+    // Confirm read-your-own-writes visibility on TEE (`Preparing -> Sealing`) without blind sleep!
+    for (let i = 0; i < 15; i++) {
+      const t = await this.fetchTable(bundle.tablePda, "TEE").catch(() => null);
+      if (t && t.phase !== "preparing") break;
+      await new Promise((r) => setTimeout(r, 80));
     }
 
-    params.onProgress?.("Sealing Intel TDX ACL permissions...");
-    // Initialize ER permissions for BOTH seats -> triggers Preparing -> Sealing!
-    const permARec = await this.initSeatPermissions(bundle, 0);
-    receipts.push(permARec);
-    const permBRec = await params.botTeeClient.initSeatPermissions(bundle, 1);
-    receipts.push(permBRec);
+    const totalPrepMs = Math.round(performance.now() - tTotalStart);
 
-    await new Promise((r) => setTimeout(r, 250));
-    params.onProgress?.("Ready — 5s Position Selection Active!", permBRec);
+    params.onProgress?.("Ready — 5s Position Selection Active!", lastPermRec);
 
-    return { bundle, receipts, initialPythUsd: livePyth.priceUsd };
+    return {
+      bundle,
+      receipts,
+      initialPythUsd: livePyth.priceUsd,
+      timings: {
+        pythAndBlockhashMs,
+        createAndJoinMs,
+        createAndJoinBatched,
+        delegateBatchesMs,
+        teeSyncWaitMs,
+        teeSyncPolls,
+        initPermissionsMs,
+        initPermissionsBatched,
+        totalPrepMs,
+      },
+    };
   }
 
-  async initSeatPermissions(bundle: TableBundle, seatIdx: 0 | 1): Promise<ActionReceipt> {
-    const ix = await this.teeProgram.methods
+  private async buildInitSeatPermissionsIx(
+    bundle: TableBundle,
+    seatIdx: 0 | 1
+  ): Promise<TransactionInstruction> {
+    return this.teeProgram.methods
       .initSeatPermissions(seatIdx)
       .accountsPartial({
         table: bundle.tablePda,
@@ -659,6 +870,10 @@ export class BlindCallClient {
         permissionProgram: PERMISSION_PROGRAM_ID,
       })
       .instruction();
+  }
+
+  async initSeatPermissions(bundle: TableBundle, seatIdx: 0 | 1): Promise<ActionReceipt> {
+    const ix = await this.buildInitSeatPermissionsIx(bundle, seatIdx);
     const res = await sendSignedTx(
       this.teeConnection,
       [ix],

@@ -14,6 +14,11 @@ import {
   SIDE_LONG,
   SIDE_SHORT,
 } from "./constants";
+import {
+  GuidedPublicTapeTracker,
+  createGuidedPublicTapeTracker,
+  updateGuidedPublicTapeTracker,
+} from "./guided";
 
 export interface BotActivity {
   kind: "seal" | "raise" | "call" | "fold" | "scan" | "flip";
@@ -42,6 +47,7 @@ export class BlindCallBot {
   private hasScannedOnce = false;
   private timer: ReturnType<typeof setInterval> | null = null;
   private options: BotStartOptions = {};
+  private guidedTape: GuidedPublicTapeTracker = createGuidedPublicTapeTracker();
 
   constructor(botClient: BlindCallClient) {
     this.client = botClient;
@@ -57,10 +63,11 @@ export class BlindCallBot {
     this.hasRaisedOnce = false;
     this.hasScannedOnce = false;
     this.options = options ?? {};
+    this.guidedTape = createGuidedPublicTapeTracker();
 
     this.timer = setInterval(() => {
       void this.step(bundle, isTurboReplay, onAction);
-    }, 1_050);
+    }, 950);
   }
 
   public stop(): void {
@@ -79,7 +86,8 @@ export class BlindCallBot {
     if (this.busy) return;
     this.busy = true;
     try {
-      const table = await this.client.fetchTable(bundle.tablePda, "TEE");
+      const snap = await this.client.fetchAtomicHandState(bundle, 1);
+      const table = snap.table;
       if (!table) return;
 
       if (table.phase === "settling" || table.phase === "settled") {
@@ -107,15 +115,25 @@ export class BlindCallBot {
       const remainingMs = table.phaseEndsAtMs - Date.now();
       if (remainingMs <= 1_200) return;
 
-      const mySeat = await this.client.fetchSeatSecret(bundle.seatBPda);
+      const mySeat = snap.seat;
       if (!mySeat) return;
+
+      // In Guided Ghost Demo, track public Table price trajectory ONLY (never inspects SeatSecretA!)
+      // to ensure the bot NEVER folds prematurely before the adverse wick + recovery has played out.
+      if (this.options.guidedGhostDemo) {
+        const expectedPlayerSide: PositionSide =
+          this.options.guidedRivalSide === SIDE_LONG ? SIDE_SHORT : SIDE_LONG;
+        updateGuidedPublicTapeTracker(this.guidedTape, table, expectedPlayerSide);
+      }
 
       // 2. React to Player A's pending raise!
       if (table.pendingRaise > 0 && table.raiserSeat === 0) {
         const raiseChips = Math.round(table.pendingRaise / CHIP_UNIT);
-        // In the explicitly labeled Guided Ghost Bluff Demo, fold to the player's recovery bluff!
+        // In Guided Ghost Demo: ONLY fold once the public tape has completed both the adverse wick
+        // AND green recovery! If a premature raise ever arrived early, CALL instead so the guided
+        // wick -> liquidation -> recovery -> bluff sequence never terminates prematurely as FoldWin.
         const shouldFold = this.options.guidedGhostDemo
-          ? true
+          ? this.guidedTape.recoverySeenAfterWick
           : this.decideFoldAgainstRaise(table, mySeat.markedPnlBps, mySeat.liquidated, raiseChips);
         if (shouldFold) {
           const receipt = await this.client.fold(bundle);
@@ -135,12 +153,14 @@ export class BlindCallBot {
 
       // In Guided Ghost Demo, let the player experience the transient wick -> recovery -> Ghost Raise cleanly
       if (this.options.guidedGhostDemo) {
-        // Optional Scan during recovery (~21s..16s left) so player feels real table tension before bluffing!
+        // Optional Scan during recovery (~23s..12s left, after wick observed) so player feels real
+        // selective-disclosure table tension (bot sees direction ONLY, not liquidation!) before bluffing.
         if (
           !this.hasScannedOnce &&
+          this.guidedTape.adverseWickSeen &&
           table.bScannedAAtMs === 0 &&
-          remainingMs <= 22_000 &&
-          remainingMs >= 14_000 &&
+          remainingMs <= 23_000 &&
+          remainingMs >= 12_000 &&
           table.remainingStackB >= table.scanFee
         ) {
           this.hasScannedOnce = true;

@@ -18,6 +18,8 @@ export interface TeeSession {
   token: string;
   expiresAt?: number;
   attested: boolean;
+  attestationMs?: number;
+  authTokenMs?: number;
 }
 
 export interface L1SettlementReceipt {
@@ -46,19 +48,35 @@ export async function createAttestedTeeSession(
   const teeHttp = options?.teeHttpUrl ?? MAGICBLOCK_DEVNET_TEE_HTTP;
   const teeWs = options?.teeWsUrl ?? MAGICBLOCK_DEVNET_TEE_WS;
 
-  // CRITICAL: verifyTeeRpcIntegrity resolves to `undefined` on success and THROWS on failure!
+  // Run Intel TDX DCAP QVL remote attestation & Ed25519 JWT auth IN PARALLEL!
+  // CRITICAL: verifyTeeRpcIntegrity resolves to `undefined` on success and THROWS on failure,
+  // so Promise.all strictly guarantees attestation succeeds before returning the session.
   let attested = false;
-  if (!options?.skipAttestation) {
-    await verifyTeeRpcIntegrity(teeHttp);
-    attested = true;
-  }
+  let attestationMs = 0;
+  let authTokenMs = 0;
 
-  // CRITICAL: getAuthToken returns `{ token, expiresAt }`, NOT a raw string!
-  const auth = await getAuthToken(
-    teeHttp,
-    burner.publicKey,
-    async (message: Uint8Array) => nacl.sign.detached(message, burner.secretKey)
-  );
+  const attestPromise = options?.skipAttestation
+    ? Promise.resolve()
+    : (async () => {
+        const t0 = performance.now();
+        await verifyTeeRpcIntegrity(teeHttp);
+        attestationMs = Math.round(performance.now() - t0);
+        attested = true;
+      })();
+
+  const authPromise = (async () => {
+    const t0 = performance.now();
+    // CRITICAL: getAuthToken returns `{ token, expiresAt }`, NOT a raw string!
+    const res = await getAuthToken(
+      teeHttp,
+      burner.publicKey,
+      async (message: Uint8Array) => nacl.sign.detached(message, burner.secretKey)
+    );
+    authTokenMs = Math.round(performance.now() - t0);
+    return res;
+  })();
+
+  const [, auth] = await Promise.all([attestPromise, authPromise]);
 
   const l1Connection = new Connection(options?.l1RpcUrl ?? SOLANA_DEVNET_RPC, {
     commitment: "confirmed",
@@ -76,6 +94,8 @@ export async function createAttestedTeeSession(
     token: auth.token,
     expiresAt: auth.expiresAt,
     attested,
+    attestationMs,
+    authTokenMs,
   };
 }
 
