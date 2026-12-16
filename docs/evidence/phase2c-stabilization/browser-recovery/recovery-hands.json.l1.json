@@ -1,0 +1,32 @@
+[
+  {
+    "signature": "2NJyFNxGSoNBJVAgAE8ZoUFJca2CqDiPqiYPvvQhwy1Qwg9g6CpFqaM5g7FLgpd9UKmRq9aKaoGcqya54z1RHLCZ",
+    "slot": 533681634,
+    "instruction": "SettlePayoutsL1",
+    "before": [
+      200000000,
+      1900000000,
+      1900000000
+    ],
+    "after": [
+      0,
+      1997500000,
+      2002500000
+    ]
+  },
+  {
+    "signature": "64cPz4rKDZgysPqT6NPTkHK2pcKPSx7GcCXECR7e91wfeyyPsurQn2hSk7Ru5aJUsE82yvSTi2zTeodXecrmkHwo",
+    "slot": 533681704,
+    "instruction": "SettlePayoutsL1",
+    "before": [
+      200000000,
+      1897500000,
+      1902500000
+    ],
+    "after": [
+      0,
+      1987500000,
+      2012500000
+    ]
+  }
+]

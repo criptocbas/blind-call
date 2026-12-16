@@ -146,4 +146,42 @@ All SDK changes are strictly **additive** and backward-compatible with Astra's i
 - **`BlindCallClient.flipSides(...)`**:
   - Function signature unchanged; internally resolves and passes both `seatSecret` and `otherSeatSecret` PDAs to match the upgraded onchain `FlipSides` instruction.
 - **`apps/web/src/App.tsx`**:
-  - Only ~20 lines touched inside the existing `sync-delayed` banner and `handleReconcileSettlement()` to wire `data-testid="recover-expired-hand-btn"` when an active hand expires/stalls. Zero visual redesign.
+  - Only ~20 lines touched inside the existing `sync-delayed` banner, `delayed` stall check, and `handleReconcileSettlement()` to wire `data-testid="recover-expired-hand-btn"` when an active hand expires/stalls. Zero visual redesign.
+
+---
+
+## Final Engineering Closure Addendum
+
+Addresses all three final closure items identified after independent review of `f699b29`:
+
+### 1. Coordinated Concurrent Automatic Showdown & Manual Recovery
+- **Fix (`packages/sdk/src/gameplay.ts`):**
+  - Upgraded `showdownInFlight` to `Promise<boolean> | null` (shared by both automatic `triggerExpiredShowdown()` and `fold()`) and added a `manualRecoveryRequested` ownership flag.
+  - When manual `reconcileSettlement()` is invoked while an automatic showdown (or fold) is still pending, `reconcileSettlement()` immediately acquires `settlementInFlight` and **awaits `showdownInFlight` before running any terminal RPC**, preventing any overlapping `showdown()` / `reconcileSettlement()` calls.
+  - If the pending automatic showdown succeeds, `reconcileSettlement()` transitions directly into a single `waitForL1Settlement()` call without re-invoking `client.reconcileSettlement()`. If it fails (e.g. during an outage), `reconcileSettlement()` proceeds sequentially once `showdownInFlight` settles, preserving clean retry behavior upon reconnect.
+  - If `finalizeSettlement()` is already in-flight when `reconcileSettlement()` is called, manual recovery joins the existing `settlementInFlight` promise with zero redundant calls.
+- **Regression Tests (`packages/sdk/test/phase2c.test.ts`):** 3 new tests verifying `overlappingOperations === false` and `settledEvents === 1` across (a) pending automatic showdown (delayed success) + concurrent manual recovery, (b) pending automatic showdown (fails during outage) + manual recovery offline + reconnect retry, and (c) manual recovery joining already in-flight `finalizeSettlement()`.
+
+### 2. Synchronized Generated IDL Artifacts & Build Script
+- **Synchronized:** Regenerated both `packages/sdk/src/idl/blind_call.json` and `packages/sdk/src/idl/blind_call.ts` directly via `anchor idl build -p blind-call -o target/idl/blind_call.json -t target/types/blind_call.ts` (`flipSides.otherSeatSecret`, `Phase::Preparing`, `lastTickAtMs`, `permsReadyA/B`, and optional `initSeatPermissions` accounts are now in 100% parity).
+- **Build Process (`package.json`):** Added `build:idl` and updated `build:program` to invoke `bun run build:idl`, keeping both JSON and TypeScript IDL files synchronized on every build.
+- **Automated Guard (`packages/sdk/test/phase2c.test.ts`):** Added a structural parity test asserting matching addresses, instruction counts, camelCase names, discriminators, and account lists across `blind_call.json` and `blind_call.ts`.
+
+### 3. Controlled Integrated Browser Recovery & Historical Stalled Table Recovery
+
+#### A. Controlled Live Devnet Browser Recovery ([browser-recovery/recovery-hands.json](browser-recovery/recovery-hands.json) + [L1 verification](browser-recovery/recovery-hands.json.l1.json))
+Executed via [apps/web/scripts/phase2c-browser-recovery-e2e.cjs](../../../apps/web/scripts/phase2c-browser-recovery-e2e.cjs) against a local `compact`-profile staging server (`1` sponsorship, `0.1191 SOL`):
+- **Simulated Network Interruption (Playwright-injected):** Mid-hand during Live Pyth Hand 1 (clock `00:19.9`), Playwright intercepted `**/devnet-tee.magicblock.app/**` with HTTP `503` for `20,204 ms` (`82` blocked TEE requests), holding the outage past `00:00.0`.
+- **Observed UI State During Outage:** `[data-testid="sync-delayed"]` displayed `HAND EXPIRED — SETTLEMENT DELAYED` with the 503 error reason; `[data-testid="recover-expired-hand-btn"]` (`RECOVER / SETTLE`) became visible and enabled; stale `Raise` and `Scan` controls were disabled.
+- **Real Devnet Recovery & Settlement (unmocked L1 + TEE):** After removing the Playwright route interception, clicking `RECOVER / SETTLE` (`manual_button_click`) settled Hand 1 on live Devnet in `4,858 ms` via automatic `SettlePayoutsL1` Magic Action (`2NJyFNxGSoNBJVAgAE8ZoUFJca2CqDiPqiYPvvQhwy1Qwg9g6CpFqaM5g7FLgpd9UKmRq9aKaoGcqya54z1RHLCZ`, slot `533681634`, `vault = 0`, `balA = 2002.5`, `balB = 1997.5`, `showdownModalMounts = 1`, `0` SDK sync discrepancies).
+- **Real Devnet Subsequent Rematch:** Hand 2 (`guided_rematch`) ran uninterrupted on the same single funded session and settled via automatic `SettlePayoutsL1` (`64cPz4rKDZgysPqT6NPTkHK2pcKPSx7GcCXECR7e91wfeyyPsurQn2hSk7Ru5aJUsE82yvSTi2zTeodXecrmkHwo`, slot `533681704`, `GHOST POT VICTORY`, `vault = 0`, `balA = 2012.5`, `balB = 1987.5`, `0` sync discrepancies, `0` unexpected console errors, `0` page errors).
+
+#### B. Historical Stalled Table (`J4m4dmu4VEgLp7Qxk92DPE4aGdhVgxantvGhiVx43FUc`) — Independently Recovered ([historical-stalled-table-recovery.json](historical-stalled-table-recovery.json))
+- **Session Context:** The original ephemeral browser keypairs (`authorityA = 72ZbsJ6p...`, `authorityB = 6swMRCGx...`, and their burners) from `retest.json` were held in browser memory and discarded when Playwright closed. Read-only TEE inspection confirmed private `SeatSecret` accounts remained unreadable to third parties (`seatAReadableByThirdParty: false`, `seatBReadableByThirdParty: false`).
+- **Independently Established Permissionless Recovery:** Because `showdown` is permissionless onchain and triggers MagicBlock's automatic `SettlePayoutsL1` Magic Action, an unrelated third-party attested TEE session executed `showdown()` (`DDUwjbz6aGceKpdgxG1bZSfah1s3gxSHHSDAZxjDAjxZ1baXmr8TWB3Sxk7GkL388x3eNLyBDFgcgGgcPXaQ78j`), settling the table on Solana Devnet L1 in `3,862 ms` (`SettlePayoutsL1` tx `uSiCk7xnCm3penEPhiunP5fiRt8Zy6YBuE3kMRio13Xj5VH7zqApP7Uag62J1GoXoDFEAXiyZLU51y8nwG3tvr4`, slot `533680894`, `outcomeCode: "deadReadScan"`, `vault: 200,000,000 → 0`, `balA: 1,885,000,000 → 1,995,000,000`, `balB: 1,915,000,000 → 2,005,000,000`, `tokensConserved: true`).
+
+### Updated Totals After Closure
+- **Local Suite:** **48 / 48 tests passing** (`4/4` Rust math, `17/17` SBF LiteSVM, `25/25` SDK with `221 expect()` assertions, `2/2` `handFrames.test.ts`) + combined production web build.
+- **Total Verified Live Devnet L1 Settlements Across Stabilization:** **31 / 31** automatic `SettlePayoutsL1` hands (`28` prior + `2` controlled browser recovery/rematch + `1` historical stalled table permissionless recovery), `31 / 31` empty vaults and exact SPL token conservation.
+- **Remaining Devnet Balance:** `16.4345 SOL`.
+

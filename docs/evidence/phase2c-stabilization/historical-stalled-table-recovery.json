@@ -1,0 +1,34 @@
+{
+  "recoveredAt": "2026-12-16T11:02:08.754Z",
+  "note": "Original ephemeral browser session keys were discarded when Playwright closed in retest.json; recovery executed permissionlessly via an unrelated third-party attested TEE session.",
+  "tablePda": "J4m4dmu4VEgLp7Qxk92DPE4aGdhVgxantvGhiVx43FUc",
+  "tableId": "179741118202094",
+  "authorityA": "72ZbsJ6pUwvRvaeuH1jhcAbaSJsN8nkPwKfBL2CuPw3d",
+  "authorityB": "6swMRCGx7ncojW2h1dm8L1eJx9KmxbhKwGohYiFLwomH",
+  "vaultPda": "7RnKsiLw7My4jDvX5b9vbn3jSM1gVkq32nWEJfwQCo5D",
+  "before": {
+    "phase": "street1",
+    "settled": false,
+    "handStartedAtMs": 1797411187000,
+    "phaseEndsAtMs": 1797411217000,
+    "lastTickAtMs": 1797411190000,
+    "balA": 1885000000,
+    "balB": 1915000000,
+    "vault": 200000000
+  },
+  "showdownTeeTx": "DDUwjbz6aGceKpdgxG1bZSfah1s3gxSHHSDAZxjDAjxZ1baXmr8TWB3Sxk7GkL388x3eNLyBDFgcgGgcPXaQ78j",
+  "after": {
+    "phase": "settled",
+    "settled": true,
+    "winnerSeat": 0,
+    "outcomeCode": "deadReadScan",
+    "settledVia": "magic_action",
+    "l1Signature": "uSiCk7xnCm3penEPhiunP5fiRt8Zy6YBuE3kMRio13Xj5VH7zqApP7Uag62J1GoXoDFEAXiyZLU51y8nwG3tvr4",
+    "l1Slot": 533680894,
+    "durationMs": 3862,
+    "balA": 1995000000,
+    "balB": 2005000000,
+    "vault": 0,
+    "tokensConserved": true
+  }
+}

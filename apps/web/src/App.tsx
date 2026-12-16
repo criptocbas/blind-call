@@ -77,7 +77,9 @@ export function App() {
   const guided = snapshot?.guidedGhost;
   const remainingMs = Math.max(0, (table?.phaseEndsAtMs ?? 0) - nowMs);
   const delayed = stage === "live" && snapshot && table &&
-    (nowMs - snapshot.timing.capturedAtMs > 5_000 || nowMs - table.phaseEndsAtMs > 5_000);
+    (nowMs - snapshot.timing.capturedAtMs > 5_000 ||
+      nowMs - table.phaseEndsAtMs > 5_000 ||
+      Boolean(snapshot.health?.isStalled));
   // Refresh clock gates between controller emissions using the SDK reducer.
   const caps =
     snapshot?.stage === "live"

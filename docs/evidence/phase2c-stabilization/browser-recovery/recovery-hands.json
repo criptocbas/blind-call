@@ -1,0 +1,87 @@
+{
+  "executedAt": "2026-12-16T11:05:26.680Z",
+  "landingMs": 537,
+  "funding": 1,
+  "simulatedInterruption": {
+    "mechanism": "Playwright page.route HTTP 503 interception on MagicBlock TEE endpoint",
+    "interceptedPattern": "**/devnet-tee.magicblock.app/**",
+    "clockBeforeInterrupt": "00:19.9",
+    "interruptedAtIso": "2026-12-16T11:04:44.178Z",
+    "delayedUiObservedAtIso": "2026-12-16T11:05:04.362Z",
+    "restoredAtIso": "2026-12-16T11:05:04.382Z",
+    "outageDurationMs": 20204,
+    "abortedTeeRequests": 82,
+    "delayedBannerText": "HAND EXPIRED — SETTLEMENT DELAYED | 503 Service Unavailable: {\"error\":\"Simulated TEE connectivity outage (503)\"} | RECOVER / SETTLE",
+    "recoverButtonText": "RECOVER / SETTLE",
+    "recoverButtonEnabled": true,
+    "staleActionsLocked": {
+      "raiseDisabled": true,
+      "scanDisabled": true
+    },
+    "expectedOutageConsoleErrorCount": 82
+  },
+  "liveDevnetExecution": {
+    "recoveryTrigger": "manual_button_click",
+    "postRestoreSettlementMs": 4858,
+    "totalShowdownModalMountsAcross2Hands": 2,
+    "unexpectedConsoleErrors": [],
+    "pageErrors": []
+  },
+  "hands": [
+    {
+      "mode": "live_interrupted_recovery",
+      "prep": 5995,
+      "elapsed": 41980,
+      "via": "magic_action",
+      "vault": "0",
+      "balanceA": "2002500000",
+      "balanceB": "1997500000",
+      "net": "2500000",
+      "outcome": "splitPotTie",
+      "headline": "SPLIT POT",
+      "netText": "NET PROFIT\n+$2.5",
+      "href": "https://solscan.io/tx/2NJyFNxGSoNBJVAgAE8ZoUFJca2CqDiPqiYPvvQhwy1Qwg9g6CpFqaM5g7FLgpd9UKmRq9aKaoGcqya54z1RHLCZ?cluster=devnet",
+      "sync": {
+        "authoritativeTicksConfirmed": 7,
+        "authoritativeTicksFailed": 0,
+        "avgTickIntervalMs": 1243,
+        "maxTickGapMs": 1284,
+        "avgTickLatencyMs": 156,
+        "visualVsAuthMaxDivergenceBps": null,
+        "visualVsAuthLastDivergenceBps": null,
+        "atomicSnapshotsFetched": 42,
+        "syncChecksPassed": 39,
+        "syncDiscrepanciesDetected": 0,
+        "lastSyncSlot": 1066103519
+      }
+    },
+    {
+      "mode": "guided_rematch",
+      "prep": 4368,
+      "elapsed": 14877,
+      "via": "magic_action",
+      "vault": "0",
+      "balanceA": "2012500000",
+      "balanceB": "1987500000",
+      "net": "10000000",
+      "outcome": "ghostPot",
+      "headline": "GHOST POT\nVICTORY",
+      "netText": "NET PROFIT\n+$10",
+      "href": "https://solscan.io/tx/64cPz4rKDZgysPqT6NPTkHK2pcKPSx7GcCXECR7e91wfeyyPsurQn2hSk7Ru5aJUsE82yvSTi2zTeodXecrmkHwo?cluster=devnet",
+      "sync": {
+        "authoritativeTicksConfirmed": 6,
+        "authoritativeTicksFailed": 0,
+        "avgTickIntervalMs": 1343,
+        "maxTickGapMs": 1703,
+        "avgTickLatencyMs": 166,
+        "visualVsAuthMaxDivergenceBps": null,
+        "visualVsAuthLastDivergenceBps": null,
+        "atomicSnapshotsFetched": 38,
+        "syncChecksPassed": 34,
+        "syncDiscrepanciesDetected": 0,
+        "lastSyncSlot": 1066107495
+      }
+    }
+  ],
+  "issues": []
+}
