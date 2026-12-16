@@ -92,5 +92,6 @@ pub fn handle_flip_sides(ctx: Context<FlipSides>) -> Result<()> {
     }
 
     table.last_price_e8 = current_price;
+    table.last_tick_at_ms = now_ms;
     Ok(())
 }

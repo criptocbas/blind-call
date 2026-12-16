@@ -1,0 +1,9 @@
+node_modules
+target
+.git
+docs/evidence/recordings
+docs/evidence/screenshots
+*.log
+.env
+.env.*
+!.env.example

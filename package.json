@@ -6,11 +6,14 @@
     "apps/*"
   ],
   "scripts": {
-    "build:program": "cargo-build-sbf --manifest-path programs/blind-call/Cargo.toml --sbf-out-dir target/deploy --tools-version v1.54 --arch v3 && anchor idl build -p blind-call -o target/idl/blind_call.json && mkdir -p packages/sdk/src/idl && cp target/idl/blind_call.json packages/sdk/src/idl/blind_call.json",
+    "build:program": "mkdir -p target/idl packages/sdk/src/idl && cargo-build-sbf --manifest-path programs/blind-call/Cargo.toml --sbf-out-dir target/deploy --tools-version v1.54 --arch v3 && anchor idl build -p blind-call -o target/idl/blind_call.json && cp target/idl/blind_call.json packages/sdk/src/idl/blind_call.json",
     "test:math": "cargo test -p blind-call --lib",
     "test:litesvm": "cargo-build-sbf --manifest-path programs/blind-call/Cargo.toml --sbf-out-dir target/litesvm --tools-version v1.52 --arch v0 && cargo test -p blind-call-litesvm",
+    "test:sdk": "bun test packages/sdk/test",
     "test:integration": "bun test tests/integration",
     "test:devnet-e2e": "bun run --cwd packages/sdk test:devnet-e2e",
+    "test:phase2c-devnet": "bun run packages/sdk/scripts/phase2c-verification.ts",
+    "test:phase2c-staging": "node apps/web/scripts/phase2c-staging-onboarding-e2e.mjs",
     "dev:web": "bun --filter @blind-call/web dev",
     "build:web": "bun --filter @blind-call/web build",
     "start:staging": "bun --filter @blind-call/web start:staging"

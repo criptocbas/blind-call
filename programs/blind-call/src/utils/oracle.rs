@@ -66,35 +66,37 @@ pub fn resolve_authoritative_price(
     Ok(price_e8)
 }
 
-/// Deterministic finish-line price resolver used ONLY at `showdown` (once `now_ms >= phase_ends_at_ms`):
+/// Deterministic expiration closing price resolver used ONLY at `showdown`
+/// (once `now_ms >= phase_ends_at_ms`).
 ///
-/// 1. **Anti-Snipe Delayed Showdown Lock (both Live & Turbo):**
-///    If `showdown` is called > 2s after `phase_ends_at_ms` AND an authoritative tick was already
-///    recorded within the final 3 seconds before `phase_ends_at_ms`, deterministically lock settlement
-///    to `last_verified_price_e8` so a losing player cannot stall showdown hoping for a post-expiry bounce!
-/// 2. **Strict Live Oracle Account Verification:**
+/// Strict Delay-Invariance Guarantee (both Live Pyth & Turbo Replay):
+/// 1. **Strict Live Oracle Account Verification:**
 ///    In LIVE mode, `pyth_oracle` MUST still be the genuine `ENYwebB...` account owned by `PriCems...`
-///    (wrong key / wrong owner ALWAYS fails — never silently falls back!).
-/// 3. **Explicit Stale-Oracle Outage Fallback:**
-///    If and ONLY IF the genuine Pyth oracle returns `StaleOraclePrice` (live feed outage),
-///    safely settle using `last_verified_price_e8` so user funds can NEVER freeze.
+///    (missing / wrong key / wrong owner ALWAYS fails — never silently falls back!).
+/// 2. **Strict Pre-Expiration Snapshot Lock (0-Discrepancy Across All Delays):**
+///    Every active gameplay instruction (`seal_hand`, `tick_market`, `flip_sides`) strictly enforces
+///    `now_ms < phase_ends_at_ms`, so `table.last_price_e8` and `table.last_tick_at_ms` are completely
+///    immutable the instant the hand clock hits `00:00`.
+///    Locking settlement strictly to `last_verified_price_e8` whenever a pre-expiration price was
+///    captured guarantees that calling `showdown` at `+0s`, `+1s`, `+4s`, `+25s`, or `+60s` (even
+///    during a post-expiration Pyth outage!) produces the EXACT SAME closing price, PnLs, liquidation
+///    status, winner, and payouts — with ZERO post-expiry sniping window!
+/// 3. **Defensive Fallback:**
+///    Only if `last_verified_price_e8 <= 0` or `last_tick_at_ms <= 0` (impossible on any started hand)
+///    falls back to `price_feed.price_e8` (Turbo) or fresh `read_pyth_lazer_sol_usd` (Live).
 pub fn resolve_showdown_price(
     is_turbo_replay: bool,
     price_feed: &PriceFeed,
     pyth_oracle: Option<&AccountInfo>,
     last_verified_price_e8: i64,
     last_tick_at_ms: i64,
-    phase_ends_at_ms: i64,
+    _phase_ends_at_ms: i64,
     now_unix_secs: i64,
 ) -> Result<i64> {
-    let now_ms = now_unix_secs.saturating_mul(1_000);
-    let delay_ms = now_ms.saturating_sub(phase_ends_at_ms);
-    let finish_line_captured = last_verified_price_e8 > 0
-        && last_tick_at_ms > 0
-        && phase_ends_at_ms.saturating_sub(last_tick_at_ms) <= 3_000;
+    let pre_expiry_snapshot_ready = last_verified_price_e8 > 0 && last_tick_at_ms > 0;
 
     if is_turbo_replay {
-        if delay_ms > 2_000 && finish_line_captured {
+        if pre_expiry_snapshot_ready {
             return Ok(last_verified_price_e8);
         }
         return Ok(if price_feed.price_e8 > 0 {
@@ -117,12 +119,12 @@ pub fn resolve_showdown_price(
         BlindCallError::InvalidOracleAccount
     );
 
-    // Delayed showdown anti-snipe lock: if finish-line tick was captured within final 3s, use it!
-    if delay_ms > 2_000 && finish_line_captured {
+    // Deterministic pre-expiration closing price lock: identical across +0s, +1s, +4s, +25s, +60s!
+    if pre_expiry_snapshot_ready {
         return Ok(last_verified_price_e8);
     }
 
-    // Fresh live Pyth reading, with fallback STRICTLY limited to StaleOraclePrice outage
+    // Defensive fallback if a hand somehow had no recorded pre-expiry price
     match read_pyth_lazer_sol_usd(oracle_info, now_unix_secs) {
         Ok((price_e8, _)) => Ok(price_e8),
         Err(e) if e == error!(BlindCallError::StaleOraclePrice) && last_verified_price_e8 > 0 => {

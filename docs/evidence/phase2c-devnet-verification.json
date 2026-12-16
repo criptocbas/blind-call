@@ -1,0 +1,115 @@
+{
+  "executedAt": "2026-12-16T05:23:31.381Z",
+  "totalSuiteDurationMs": 58128,
+  "cluster": "solana-devnet",
+  "teeEndpoint": "https://devnet-tee.magicblock.app",
+  "preparationPerformance": {
+    "warmMintAddress": "DMprVCr5Y7c2v3pa3YoywigoXUC9SgFccrniKPaQrYdd",
+    "bootstrapWallMs": 995,
+    "sponsorMs": 995,
+    "sponsorTimings": {
+      "mintInitMs": 1,
+      "atomicFundAndMintMs": 991,
+      "totalMs": 995,
+      "atomicTxCount": 1
+    },
+    "teeAuthAMs": 718,
+    "teeAuthBMs": 460,
+    "teeAttestationMs": 718,
+    "teeAuthTokenMs": 476,
+    "hand1PrepTimings": {
+      "pythAndBlockhashMs": 50,
+      "createAndJoinMs": 923,
+      "createAndJoinBatched": true,
+      "delegateBatchesMs": 1028,
+      "teeSyncWaitMs": 804,
+      "teeSyncPolls": 1,
+      "initPermissionsMs": 497,
+      "initPermissionsBatched": true,
+      "totalPrepMs": 3357
+    },
+    "totalToFirstPlayableHandMs": 4352,
+    "hand2WarmRematchTimings": {
+      "pythAndBlockhashMs": 44,
+      "createAndJoinMs": 715,
+      "createAndJoinBatched": true,
+      "delegateBatchesMs": 800,
+      "teeSyncWaitMs": 779,
+      "teeSyncPolls": 1,
+      "initPermissionsMs": 705,
+      "initPermissionsBatched": true,
+      "totalPrepMs": 3090
+    }
+  },
+  "hardwareAclAfterBatchedInit": {
+    "playerAReadsSeatA": true,
+    "playerAReadsSeatB": false,
+    "playerBReadsSeatB": true,
+    "playerBReadsSeatA": false,
+    "publicReadsSeatA": false,
+    "publicReadsSeatB": false
+  },
+  "guidedGhostVerification": {
+    "enforced1000xFrom50xRequest": true,
+    "prematureRaiseBlocked": true,
+    "prematureFlipBlocked": true,
+    "prematurePostLiqRaiseBlocked": true,
+    "stagesObserved": [
+      "preparing",
+      "seal_1000x",
+      "adverse_wick",
+      "recovery",
+      "bluff_ready",
+      "awaiting_fold",
+      "completed"
+    ],
+    "outcomeCode": "ghostPot",
+    "winnerSeat": 0,
+    "telemetry": {
+      "authoritativeTicksConfirmed": 4,
+      "authoritativeTicksFailed": 1,
+      "avgTickIntervalMs": 1223,
+      "maxTickGapMs": 1380,
+      "avgTickLatencyMs": 359,
+      "visualVsAuthMaxDivergenceBps": null,
+      "visualVsAuthLastDivergenceBps": null,
+      "atomicSnapshotsFetched": 14,
+      "syncChecksPassed": 10,
+      "syncDiscrepanciesDetected": 0,
+      "lastSyncSlot": 1064052143
+    },
+    "l1Settlement": {
+      "signature": "CHLc8zrk3BhFBgGe4t6p7pjQUf95NJnLgascGMFEMoFtuk9tDAdJbg4gVxkPWoHxyNEt3csRwogSULKdDAAdWYa",
+      "slot": 533596046,
+      "err": null
+    }
+  },
+  "liveCompetitiveAndDeterministicExpiry": {
+    "guidedGhostNullInCompetitiveMode": true,
+    "scanSelectiveDisclosureVerified": true,
+    "showdownDelayPastExpiryMs": 5121,
+    "lockedPreExpiryPriceE8": 5591239573,
+    "postExpiryLivePythPriceE8": 5591211823,
+    "settledPriceE8": 5591239573,
+    "exactPreExpiryPriceMatch": true,
+    "outcomeCode": "standardPnlWin",
+    "telemetry": {
+      "authoritativeTicksConfirmed": 23,
+      "authoritativeTicksFailed": 0,
+      "avgTickIntervalMs": 1257,
+      "maxTickGapMs": 1618,
+      "avgTickLatencyMs": 392,
+      "visualVsAuthMaxDivergenceBps": 2.63,
+      "visualVsAuthLastDivergenceBps": 0.01,
+      "atomicSnapshotsFetched": 49,
+      "syncChecksPassed": 48,
+      "syncDiscrepanciesDetected": 0,
+      "lastSyncSlot": 1064055524
+    },
+    "l1Settlement": {
+      "signature": "2Rimv1NGmH3XioT8L3yyUoCZ5YSkK3pu3tpkkGydcHNNqALzM9bWGW5heuntcwwh9jn5yJn9hXraNt51FrjqAB48",
+      "slot": 533596220,
+      "err": null
+    }
+  }
+}
