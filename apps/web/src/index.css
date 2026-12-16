@@ -1996,3 +1996,10 @@
     min-height: 50px;
   }
 }
+
+@media (min-width: 901px) and (max-height: 800px) {
+  .room:has(.lobby) .poster { padding-block: 10px; }
+  .room:has(.lobby) .hook h1 { font-size: min(7.3vw, 10.5vh); }
+  .room:has(.lobby) .lobby footer { padding-block: 10px; }
+  .room:has(.fault) .learn { margin-bottom: 8px; }
+}

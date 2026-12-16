@@ -289,7 +289,7 @@ async function run(browser, name, width, height) {
   assert.equal(await p.locator(".dock button:enabled").count(), 0);
   assert(await p.evaluate(() => {
     const { price, liq, liquidated } = document.querySelector("canvas").dataset;
-    return +price < +liq && liquidated === "true" && !!document.querySelector(".bluff");
+    return +price < +liq && liquidated === "true" && !!document.querySelector("[data-testid=ghost-banner]");
   }).then(Boolean));
   if (movie)
     for (let i = 4; i < 10; i++) {
@@ -387,7 +387,8 @@ async function run(browser, name, width, height) {
   console.log("PASS", name);
   await p.context().close();
 }
-(async () => {
+module.exports = { fixture };
+if (require.main === module) (async () => {
   const browser = await chromium.launch({
     executablePath: process.env.CHROMIUM || "/usr/sbin/chromium",
     args: ["--autoplay-policy=no-user-gesture-required"],
