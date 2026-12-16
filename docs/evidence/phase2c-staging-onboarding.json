@@ -1,0 +1,70 @@
+{
+  "executedAt": "2026-12-16T05:28:01.428Z",
+  "baseUrl": "http://127.0.0.1:8787",
+  "health": {
+    "ok": true,
+    "cluster": "solana-devnet",
+    "rpcEndpointType": "public-devnet",
+    "rpcLatencyMs": 283,
+    "programId": "3P9KAHk8wpwxy6sRS6HGH8WAmVpSFaHZNLCb3S5izb8h",
+    "programDeployed": true,
+    "sponsorPubkey": "CbRBAijxZrSre8TZWX1VWeEJSsD4Z2foEpsn1rbAJCdZ",
+    "sponsorBalanceSol": 2.5427,
+    "estimatedSessionsRemaining": 2,
+    "demoMint": "2WDZcQiS8v622i3mca8GzcKXSwpxYiAA59kHw3jiZydw",
+    "teeEndpoint": "https://devnet-tee.magicblock.app",
+    "teeReachable": true,
+    "pythFeedFresh": true,
+    "pythPriceUsd": 55.9427,
+    "pythAgeSecs": 0,
+    "stagingAuthRequired": false,
+    "dailySessionsUsed": 0,
+    "dailySessionCap": 500,
+    "rateLimitPolicy": {
+      "maxRequests": 12,
+      "windowMs": 60000
+    },
+    "uptimeSec": 31,
+    "runtime": "standalone-staging"
+  },
+  "securityHeadersVerified": true,
+  "invalidInputValidationStatus": 400,
+  "desktopFreshBrowser": {
+    "viewport": "1366x860",
+    "landingLoadMs": 1289,
+    "timeToPlayableHandMs": 5375,
+    "totalHandMs": 17612,
+    "headline": "GHOST POT VICTORY",
+    "netPnl": "+$10 NET PROFIT",
+    "horizontalOverflow": false,
+    "pageErrors": 0,
+    "consoleErrors": 0,
+    "popups": 0,
+    "dialogs": 0,
+    "l1Proof": {
+      "signature": "TX2134h5aLXszu7RByiDHozbA6wBNdgKJ2tqHcRZjDm6PsCsv7DUPdoANmhdoj3ET6Xq62G8WnNcshx6PoKwfsE",
+      "slot": 533597257,
+      "txVersion": 1,
+      "err": null
+    }
+  },
+  "mobileFreshBrowser": {
+    "viewport": "390x844",
+    "landingLoadMs": 1438,
+    "timeToPlayableHandMs": 5362,
+    "totalHandMs": 18096,
+    "headline": "GHOST POT VICTORY",
+    "netPnl": "+$15 NET PROFIT",
+    "horizontalOverflow": false,
+    "pageErrors": 0,
+    "consoleErrors": 0,
+    "popups": 0,
+    "dialogs": 0,
+    "l1Proof": {
+      "signature": "3RtoYh8pPGepybKnivDUVVBVoZUq6JxthMH2xhdKmdioQFzX4ndCkHmeHBzw6u3aMQfSNaoT2U6Z8nzZ4iuAzFL8",
+      "slot": 533597344,
+      "txVersion": 1,
+      "err": null
+    }
+  }
+}
