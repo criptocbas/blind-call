@@ -43,7 +43,7 @@ fn close_single_permission<'info>(
     permission_program: AccountInfo<'info>,
     signer_seeds: &[&[u8]],
 ) -> Result<()> {
-    if permission.lamports() == 0 {
+    if permission.data_is_empty() {
         return Ok(());
     }
     CloseEphemeralPermissionCpi {

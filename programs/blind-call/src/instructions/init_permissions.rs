@@ -57,7 +57,7 @@ pub fn handle_init_seat_permissions(ctx: Context<InitSeatPermissions>, seat_idx:
     let full_flags = AUTHORITY_FLAG | TX_LOGS_FLAG | TX_BALANCES_FLAG | TX_MESSAGE_FLAG;
 
     // 1. Lock SeatSecret strictly to owner_signer (NEVER opened to opponent mid-hand!)
-    if ctx.accounts.seat_permission.lamports() == 0 {
+    if ctx.accounts.seat_permission.data_is_empty() {
         let seat_seeds: &[&[u8]] = &[
             SEAT_SECRET_SEED,
             table_key.as_ref(),
@@ -83,7 +83,7 @@ pub fn handle_init_seat_permissions(ctx: Context<InitSeatPermissions>, seat_idx:
     }
 
     // 2. Lock ScanIntel initially to owner_signer (scanner is added dynamically on `scan_opponent`)
-    if ctx.accounts.scan_permission.lamports() == 0 {
+    if ctx.accounts.scan_permission.data_is_empty() {
         let scan_seeds: &[&[u8]] = &[
             SCAN_INTEL_SEED,
             table_key.as_ref(),

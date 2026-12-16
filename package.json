@@ -6,10 +6,11 @@
     "apps/*"
   ],
   "scripts": {
-    "build:program": "anchor build && mkdir -p packages/sdk/src/idl && cp target/idl/blind_call.json packages/sdk/src/idl/blind_call.json && cp target/types/blind_call.ts packages/sdk/src/idl/blind_call.ts",
+    "build:program": "cargo-build-sbf --manifest-path programs/blind-call/Cargo.toml --sbf-out-dir target/deploy --tools-version v1.54 --arch v3 && anchor idl build -p blind-call -o target/idl/blind_call.json && mkdir -p packages/sdk/src/idl && cp target/idl/blind_call.json packages/sdk/src/idl/blind_call.json",
     "test:math": "cargo test -p blind-call --lib",
-    "test:litesvm": "cargo test -p blind-call-litesvm",
+    "test:litesvm": "cargo-build-sbf --manifest-path programs/blind-call/Cargo.toml --sbf-out-dir target/litesvm --tools-version v1.52 --arch v0 && cargo test -p blind-call-litesvm",
     "test:integration": "bun test tests/integration",
+    "test:devnet-e2e": "bun run --cwd packages/sdk test:devnet-e2e",
     "dev:web": "bun --filter @blind-call/web dev",
     "build:web": "bun --filter @blind-call/web build"
   }

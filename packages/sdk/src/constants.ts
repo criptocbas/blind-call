@@ -39,7 +39,7 @@ export const VAULT_SEED = Buffer.from("vault");
 export const SEAT_SECRET_SEED = Buffer.from("seat_secret");
 export const SCAN_INTEL_SEED = Buffer.from("scan_intel");
 export const PRICE_FEED_SEED = Buffer.from("price_feed");
-export const PERMISSION_SEED = Buffer.from("permission");
+export const PERMISSION_SEED = Buffer.from("permission:");
 
 // === GAMEPLAY CONSTANTS (Matches SPEC.md v1.0 & Rust constants.rs) ===
 export const SIDE_LONG = 1 as const;

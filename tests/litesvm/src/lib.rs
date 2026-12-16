@@ -58,10 +58,17 @@ impl TestEnv {
     fn new() -> Self {
         let mut svm = LiteSVM::new();
 
-        // Load REAL compiled SBF binary!
-        let so_path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/deploy/blind_call.so");
+        // Load compiled SBF binary (prefers `target/litesvm/blind_call.so` for LiteSVM 0.11 SBPF compatibility,
+        // falling back to `target/deploy/blind_call.so`).
+        let litesvm_so = concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/litesvm/blind_call.so");
+        let deploy_so = concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/deploy/blind_call.so");
+        let so_path = if std::path::Path::new(litesvm_so).exists() {
+            litesvm_so
+        } else {
+            deploy_so
+        };
         let program_bytes = std::fs::read(so_path)
-            .expect("target/deploy/blind_call.so must exist — run `anchor build` first");
+            .expect("compiled blind_call.so must exist — run `bun run test:litesvm` or `anchor build`");
         svm.add_program(program_id(), &program_bytes)
             .expect("failed to load blind_call.so into LiteSVM");
 

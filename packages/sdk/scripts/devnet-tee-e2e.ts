@@ -37,9 +37,11 @@ import {
 } from "@solana/spl-token";
 import { AnchorProvider, BN, Program, Wallet } from "@anchor-lang/core";
 import {
+  EPHEMERAL_VAULT_ID,
   MAGIC_CONTEXT_ID,
   MAGIC_PROGRAM_ID,
-  ephemeralVaultPdaFromPayer,
+  createTopUpEscrowInstruction,
+  escrowPdaFromEscrowAuthority,
 } from "@magicblock-labs/ephemeral-rollups-sdk";
 import {
   BLIND_CALL_PROGRAM_ID,
@@ -57,8 +59,8 @@ import {
   deriveTablePda,
   deriveTableVaultPda,
   deriveVaultAuthPda,
-} from "../packages/sdk/src/index";
-import idl from "../packages/sdk/src/idl/blind_call.json";
+} from "../src/index";
+import idl from "../src/idl/blind_call.json";
 
 const DEPOSIT = 100_000_000; // 100 Demo USDC (6 dec)
 const ANTE = 10_000_000; // 10 Demo USDC
@@ -102,10 +104,20 @@ async function sendErIx(
   const sig = await teeConn.sendRawTransaction(tx.serialize(), {
     skipPreflight: true,
   });
-  await teeConn.confirmTransaction(
+  const confirmation = await teeConn.confirmTransaction(
     { signature: sig, blockhash, lastValidBlockHeight },
     "confirmed"
   );
+  if (confirmation.value.err) {
+    const txInfo = await teeConn.getTransaction(sig, {
+      commitment: "confirmed",
+      maxSupportedTransactionVersion: 0,
+    });
+    const logs = txInfo?.meta?.logMessages?.join("\n  ") ?? "(no logs)";
+    throw new Error(
+      `ER tx ${sig} FAILED: ${JSON.stringify(confirmation.value.err)}\n  ${logs}`
+    );
+  }
   return { sig, ms: Math.round(performance.now() - t0) };
 }
 
@@ -159,7 +171,7 @@ async function main() {
 
   const funder = loadFunderKeypair();
   const l1Conn = new Connection(SOLANA_DEVNET_RPC, "confirmed");
-  const funderBal = await l1Conn.getBalance(funder.pubkey ?? funder.publicKey);
+  const funderBal = await l1Conn.getBalance(funder.publicKey);
   console.log(`Funder: ${funder.publicKey.toBase58()} | Balance: ${(funderBal / 1e9).toFixed(4)} SOL`);
 
   // 1. Two independent player identities + ephemeral burners
@@ -195,6 +207,16 @@ async function main() {
   const fundSig = await sendAndConfirmTransaction(l1Conn, fundTx, [funder]);
   console.log(`Funded Player A & B on Devnet L1: ${fundSig}`);
 
+  // Top up MagicBlock L1 Escrow PDAs for burnerA & burnerB so post-undelegate Magic Actions (`SettlePayoutsL1`) auto-execute!
+  const escrowA = escrowPdaFromEscrowAuthority(burnerA.publicKey);
+  const escrowB = escrowPdaFromEscrowAuthority(burnerB.publicKey);
+  const topUpTx = new Transaction().add(
+    createTopUpEscrowInstruction(escrowA, burnerA.publicKey, funder.publicKey, 10_000_000),
+    createTopUpEscrowInstruction(escrowB, burnerB.publicKey, funder.publicKey, 10_000_000)
+  );
+  const topUpSig = await sendAndConfirmTransaction(l1Conn, topUpTx, [funder]);
+  console.log(`Topped up MagicBlock L1 Magic Action Escrows: ${topUpSig}`);
+
   // 2. Real Intel TDX Attestation + Two Independent Authenticated TEE Sessions
   const sessionA = await createAttestedTeeSession(burnerA);
   const sessionB = await createAttestedTeeSession(burnerB, { skipAttestation: true });
@@ -224,7 +246,7 @@ async function main() {
   const progTeeA = makeProgram(sessionA.teeConnection, burnerA);
   const progTeeB = makeProgram(sessionB.teeConnection, burnerB);
 
-  const ephemeralVaultA = ephemeralVaultPdaFromPayer(burnerA.publicKey);
+  const ephemeralVault = EPHEMERAL_VAULT_ID;
 
   // Helper to run a full L1 -> TEE -> L1 hand
   async function runHand(spec: {
@@ -344,7 +366,7 @@ async function main() {
         scanIntel: scanAPda,
         seatPermission: seatPermA,
         scanPermission: scanPermA,
-        ephemeralVault: ephemeralVaultA,
+        ephemeralVault,
         magicProgram: MAGIC_PROGRAM_ID,
         permissionProgram: PERMISSION_PROGRAM_ID,
       })
@@ -360,13 +382,16 @@ async function main() {
         scanIntel: scanBPda,
         seatPermission: seatPermB,
         scanPermission: scanPermB,
-        ephemeralVault: ephemeralVaultA,
+        ephemeralVault,
         magicProgram: MAGIC_PROGRAM_ID,
         permissionProgram: PERMISSION_PROGRAM_ID,
       })
       .instruction();
     const rPermB = await sendErIx(sessionB.teeConnection, initPermBIx, burnerB);
     txLog.push({ step: "init_seat_permissions_B", layer: "TEE", ...rPermB });
+
+    // Brief 500ms settle for Intel TDX TEE ACL cache
+    await sleep(500);
 
     // Step 5: Verify PRIVATE POSITION ISOLATION on devnet-tee!
     const isolationChecks = {
@@ -420,7 +445,7 @@ async function main() {
       vaultAuth: vaultAuthPda,
       authorityAAta: ataA,
       authorityBAta: ataB,
-      ephemeralVault: ephemeralVaultA,
+      ephemeralVault,
       permissionProgram: PERMISSION_PROGRAM_ID,
       seatPermA,
       seatPermB,
@@ -452,15 +477,17 @@ async function main() {
           targetSeatSecret: seatBPda,
           targetScanIntel: scanBPda,
           scanPermission: scanPermB,
-          ephemeralVault: ephemeralVaultA,
+          ephemeralVault,
           magicProgram: MAGIC_PROGRAM_ID,
           permissionProgram: PERMISSION_PROGRAM_ID,
         })
         .instruction();
       txLog.push({ step: "scan_opponent_A_on_B", layer: "TEE", ...(await sendErIx(sessionA.teeConnection, scanIx, burnerA)) });
 
+      await sleep(500);
       const scanIntelBeforeFlip = await (progTeeA.account as Record<string, { fetch: (k: PublicKey) => Promise<Record<string, unknown>> }>).scanIntel.fetch(scanBPda);
       const seatBStillHiddenFromA = !(await canReadAccount(sessionA.teeConnection, seatBPda));
+      const scanBHiddenFromPublic = !(await canReadAccount(unauthTeeConn, scanBPda));
 
       // Player B Counter-Flips inside 3s window!
       const flipIx = await progTeeB.methods
@@ -483,6 +510,7 @@ async function main() {
         seatBNewSideAfterFlip: seatBAfterFlip.side,
         seatBCounterFlippedFlag: seatBAfterFlip.counterFlipped,
         seatBRemainedHiddenFromA: seatBStillHiddenFromA,
+        scanBRemainedHiddenFromPublic: scanBHiddenFromPublic,
       };
       console.log("Scan & Counter-Flip Proof:", handDetails.scanAndCounterFlip);
 
@@ -721,7 +749,7 @@ async function main() {
     scenario: "live_standard_showdown",
   });
 
-  const outDir = path.resolve("docs/evidence");
+  const outDir = path.resolve(import.meta.dir, "../../../docs/evidence");
   fs.mkdirSync(outDir, { recursive: true });
   const outPath = path.join(outDir, "devnet-tee-e2e-report.json");
   fs.writeFileSync(outPath, JSON.stringify(report, null, 2));

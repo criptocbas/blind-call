@@ -122,7 +122,7 @@ pub fn handle_scan_opponent(ctx: Context<ScanOpponent>) -> Result<()> {
         &ctx.accounts.magic_program,
         &ctx.accounts.permission_program,
     ) {
-        if scan_permission.lamports() > 0 {
+        if !scan_permission.data_is_empty() {
             let table_key = table.key();
             let target_owner = table.approved_signer(target_seat)?;
             let scanner_owner = table.approved_signer(scanner_seat)?;
@@ -153,7 +153,7 @@ pub fn handle_scan_opponent(ctx: Context<ScanOpponent>) -> Result<()> {
                             pubkey: target_owner,
                         },
                         Member {
-                            flags: TX_LOGS_FLAG | TX_MESSAGE_FLAG,
+                            flags: full_flags,
                             pubkey: scanner_owner,
                         },
                     ],
