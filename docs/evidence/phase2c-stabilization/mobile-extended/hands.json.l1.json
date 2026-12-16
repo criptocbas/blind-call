@@ -1,0 +1,92 @@
+[
+  {
+    "signature": "5gxvyUbETGgjAZ5Yomdco2Umx2RvC77fK4VpDGurWeWaDcVgBzZeEBkZPinasQZEoB7u3jjqt1etPpnNbQkBoAL5",
+    "slot": 533667226,
+    "instruction": "SettlePayoutsL1",
+    "before": [
+      200000000,
+      1900000000,
+      1900000000
+    ],
+    "after": [
+      0,
+      1990000000,
+      2010000000
+    ]
+  },
+  {
+    "signature": "4Uq3kdt9nD1nrNx28VJRG6ARB4PU4fkk3CHFxDK7zovj7N52qBcAx1iCj557YhRRaWp4Qhv8rN1KStGtkZQTNioP",
+    "slot": 533667299,
+    "instruction": "SettlePayoutsL1",
+    "before": [
+      200000000,
+      1890000000,
+      1910000000
+    ],
+    "after": [
+      0,
+      1980000000,
+      2020000000
+    ]
+  },
+  {
+    "signature": "48yWdwQQ285xCJAPGrwHzepidmwUUorkH96iN2feYp4mYwkci1qYyKAPLY2AtYYGsUsDdyMHaLxbTD42GLYWjrrG",
+    "slot": 533667464,
+    "instruction": "SettlePayoutsL1",
+    "before": [
+      200000000,
+      1880000000,
+      1920000000
+    ],
+    "after": [
+      0,
+      1940000000,
+      2060000000
+    ]
+  },
+  {
+    "signature": "5tENeFgd2SJh4Xy9A4Rf1uNwpKrMLDDPuUa7mgnAQtM1qgYPxqgpmL1ebbTV5tCtJL3Ex7qrCedhnbc8GDBLywHY",
+    "slot": 533667635,
+    "instruction": "SettlePayoutsL1",
+    "before": [
+      200000000,
+      1840000000,
+      1960000000
+    ],
+    "after": [
+      0,
+      1900000000,
+      2100000000
+    ]
+  },
+  {
+    "signature": "25fEZZaumzG4ssruZSTjmfot89oB5FbZnxdEoNSsZdQuaCEgND6oDVVR1e9FcJogXw1QuMk5GkygDGKwW81cJXpG",
+    "slot": 533667712,
+    "instruction": "SettlePayoutsL1",
+    "before": [
+      200000000,
+      1800000000,
+      2000000000
+    ],
+    "after": [
+      0,
+      1885000000,
+      2115000000
+    ]
+  },
+  {
+    "signature": "61QDKCHfD33BXdo3aJ8GX8Xd8XyZU2zerT7HirnuwmJfG9xsoX9L9fdXD8QnQXQnYYo3oA7yu1s2gvWVyNSsbaY8",
+    "slot": 533667882,
+    "instruction": "SettlePayoutsL1",
+    "before": [
+      200000000,
+      1785000000,
+      2015000000
+    ],
+    "after": [
+      0,
+      1855000000,
+      2145000000
+    ]
+  }
+]

@@ -1,0 +1,54 @@
+{
+  "executedAt": "2026-12-16T10:02:04.350Z",
+  "profile": "compact",
+  "targetHands": 2,
+  "completedHands": 2,
+  "allocatedSol": 0.1191,
+  "sponsorTx": "3jJno19SuDk4Qt7cfsb25bxtVh8VEfYNs7WVSHEvnf1gZDBFhgsLQRYDYFCFNBPYdcMa7JpVJFB9mFgpn6RxyP13",
+  "lamportsConsumed": {
+    "authABefore": 75000000,
+    "authAAfter": 11604080,
+    "authAPerHandAvg": 31697960,
+    "authBBefore": 28000000,
+    "authBAfter": 5584650,
+    "authBPerHandAvg": 11207675,
+    "burnerABefore": 2000000,
+    "burnerAAfter": 2000000,
+    "burnerBBefore": 2000000,
+    "burnerBAfter": 2000000
+  },
+  "allAutomaticMagicActions": true,
+  "allVaultsZero": true,
+  "hands": [
+    {
+      "hand": 1,
+      "mode": "turbo",
+      "tablePda": "27ytbcYXcTUVtPjMswPTHyCxbC2NasCm3hJe6AwDSaoW",
+      "totalMs": 8089,
+      "flipVerified": false,
+      "settledVia": "magic_action",
+      "l1Signature": "4Cv6V88mieS55R9zxjbAqrvKuxomLPVptxc5uctywHWgeKzCubRCEg7j8CtXJdj6jYUFPBxvXUGMbDv9VnBMFYfX",
+      "l1Slot": 533665988,
+      "balAAfter": 2010000000,
+      "balBAfter": 1990000000,
+      "vaultAfter": 0,
+      "authARemainingLamports": 43302040,
+      "authBRemainingLamports": 16792325
+    },
+    {
+      "hand": 2,
+      "mode": "live",
+      "tablePda": "G55H3rYT1bf2TNkhYr1PLXqdRMnrmp2E2ytPgYi1R68W",
+      "totalMs": 8504,
+      "flipVerified": true,
+      "settledVia": "magic_action",
+      "l1Signature": "zoMgWjfFPQJcqbhDrbEGx4LLU9hCJpFNSqBfaRSwrLVRgRkNAzhrbYUCgGtRRBKHATK8AZhAiF7PXx5YZnXxwBU",
+      "l1Slot": 533666024,
+      "balAAfter": 2020000000,
+      "balBAfter": 1980000000,
+      "vaultAfter": 0,
+      "authARemainingLamports": 11604080,
+      "authBRemainingLamports": 5584650
+    }
+  ]
+}
