@@ -1,5 +1,7 @@
 import type {
   ActionReceipt,
+  GameMode,
+  MarketTelemetry,
   PrivacyProofSnapshot,
   SettlementProof,
 } from "@blind-call/sdk";
@@ -12,8 +14,8 @@ interface TeeProofDrawerProps {
   privacyProof: PrivacyProofSnapshot | null;
   receipts: ActionReceipt[];
   settlement: SettlementProof | null;
-  tickCount: number;
-  isTurboReplay: boolean;
+  telemetry: MarketTelemetry;
+  gameMode: GameMode;
 }
 
 export function TeeProofDrawer({
@@ -24,8 +26,8 @@ export function TeeProofDrawer({
   privacyProof,
   receipts,
   settlement,
-  tickCount,
-  isTurboReplay,
+  telemetry,
+  gameMode,
 }: TeeProofDrawerProps) {
   if (!open) return null;
 
@@ -36,6 +38,13 @@ export function TeeProofDrawer({
           teeReceipts.reduce((acc, r) => acc + r.latencyMs, 0) / teeReceipts.length
         )
       : null;
+
+  const oracleLabel =
+    gameMode === "guided_ghost"
+      ? "Guided Ghost Demo (Scripted)"
+      : gameMode === "turbo"
+        ? "Turbo Vol Replay (Demo)"
+        : "Pyth Lazer SOL/USD (Live)";
 
   return (
     <aside className="fixed top-0 right-0 h-dvh w-full max-w-md bg-chassis/98 border-l border-rail z-50 flex flex-col shadow-2xl backdrop-blur">
@@ -55,7 +64,7 @@ export function TeeProofDrawer({
         </button>
       </div>
 
-      <div className="flex-1 overflow-y-auto p-5 space-y-5 font-mono text-xs">
+      <div className="flex-1 overflow-y-auto p-5 space-y-4 font-mono text-xs">
         <section className="space-y-2 bg-obsidian border border-rail rounded-lg p-3.5">
           <div className="text-[11px] uppercase tracking-wider text-ink-muted">
             Execution Environment
@@ -66,16 +75,12 @@ export function TeeProofDrawer({
             accent="text-tee"
           />
           <Row label="ENDPOINT" value="devnet-tee.magicblock.app" />
-          <Row
-            label="ORACLE MODE"
-            value={isTurboReplay ? "Turbo Vol Replay (Demo)" : "Pyth Lazer SOL/USD (Live)"}
-          />
+          <Row label="ORACLE MODE" value={oracleLabel} />
           <Row
             label="MEASURED TEE AVG"
             value={avgTeeMs !== null ? `${avgTeeMs}ms · $0 Gas` : "Awaiting ER tx..."}
             accent="text-long"
           />
-          <Row label="MARKET TICKS" value={`${tickCount} confirmed`} />
           {tablePda && (
             <div className="pt-1">
               <a
@@ -88,6 +93,41 @@ export function TeeProofDrawer({
               </a>
             </div>
           )}
+        </section>
+
+        <section className="space-y-2 bg-obsidian border border-rail rounded-lg p-3.5">
+          <div className="text-[11px] uppercase tracking-wider text-ink-muted">
+            Authoritative Market Sampling
+          </div>
+          <Row
+            label="CONFIRMED / FAILED"
+            value={`${telemetry.authoritativeTicksConfirmed} ok · ${telemetry.authoritativeTicksFailed} failed`}
+            accent={telemetry.authoritativeTicksFailed > 0 ? "text-pot" : "text-long"}
+          />
+          <Row
+            label="AVG / MAX TICK GAP"
+            value={
+              telemetry.avgTickIntervalMs !== null
+                ? `${telemetry.avgTickIntervalMs}ms / ${telemetry.maxTickGapMs ?? 0}ms`
+                : "Measuring..."
+            }
+          />
+          <Row
+            label="AVG TICK TX LATENCY"
+            value={
+              telemetry.avgTickLatencyMs !== null
+                ? `${telemetry.avgTickLatencyMs}ms`
+                : "Measuring..."
+            }
+          />
+          <Row
+            label="VISUAL VS AUTH MAX Δ"
+            value={
+              telemetry.visualVsAuthMaxDivergenceBps !== null
+                ? `${telemetry.visualVsAuthMaxDivergenceBps.toFixed(2)} bps`
+                : "0.00 bps (Synced)"
+            }
+          />
         </section>
 
         <section className="space-y-2 bg-obsidian border border-rail rounded-lg p-3.5">
@@ -132,7 +172,7 @@ export function TeeProofDrawer({
               value={
                 settlement.settledVia === "magic_action"
                   ? "Automatic Magic Action ✓"
-                  : "ClaimPayout Fallback"
+                  : "ClaimPayout Fallback ✓"
               }
               accent="text-pot"
             />
@@ -155,7 +195,7 @@ export function TeeProofDrawer({
           <div className="text-[11px] uppercase tracking-wider text-ink-muted">
             Measured Action Log ({receipts.length})
           </div>
-          <div className="space-y-1.5 max-h-64 overflow-y-auto">
+          <div className="space-y-1.5 max-h-60 overflow-y-auto">
             {receipts
               .slice()
               .reverse()

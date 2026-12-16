@@ -16,8 +16,17 @@ import {
 } from "./constants";
 
 export interface BotActivity {
+  kind: "seal" | "raise" | "call" | "fold" | "scan" | "flip";
   action: string;
+  amountChips?: number;
   receipt?: ActionReceipt;
+}
+
+export interface BotStartOptions {
+  /** ONLY enabled in the explicitly labeled Guided Ghost Bluff Demo mode. */
+  guidedGhostDemo?: boolean;
+  /** Optional hint for Guided Demo so bot opens the opposing side cleanly. */
+  guidedRivalSide?: PositionSide;
 }
 
 /**
@@ -32,6 +41,7 @@ export class BlindCallBot {
   private hasRaisedOnce = false;
   private hasScannedOnce = false;
   private timer: ReturnType<typeof setInterval> | null = null;
+  private options: BotStartOptions = {};
 
   constructor(botClient: BlindCallClient) {
     this.client = botClient;
@@ -40,15 +50,17 @@ export class BlindCallBot {
   public start(
     bundle: TableBundle,
     isTurboReplay: boolean,
-    onAction?: (activity: BotActivity) => void
+    onAction?: (activity: BotActivity) => void,
+    options?: BotStartOptions
   ): void {
     this.stop();
     this.hasRaisedOnce = false;
     this.hasScannedOnce = false;
+    this.options = options ?? {};
 
     this.timer = setInterval(() => {
       void this.step(bundle, isTurboReplay, onAction);
-    }, 1_100);
+    }, 1_050);
   }
 
   public stop(): void {
@@ -77,11 +89,16 @@ export class BlindCallBot {
 
       // 1. Sealing phase: pick a dynamic hidden hand
       if (table.phase === "sealing" && !table.bSealed) {
-        const side: PositionSide = Math.random() < 0.5 ? SIDE_LONG : SIDE_SHORT;
-        const leverage: LeverageTier =
-          LEVERAGE_TIERS[Math.floor(Math.random() * LEVERAGE_TIERS.length)];
+        const side: PositionSide = this.options.guidedGhostDemo
+          ? this.options.guidedRivalSide ?? SIDE_SHORT
+          : Math.random() < 0.5
+            ? SIDE_LONG
+            : SIDE_SHORT;
+        const leverage: LeverageTier = this.options.guidedGhostDemo
+          ? 250
+          : LEVERAGE_TIERS[Math.floor(Math.random() * LEVERAGE_TIERS.length)];
         const receipt = await this.client.sealHand(bundle, 1, side, leverage, isTurboReplay);
-        onAction?.({ action: "BOT SEALED HAND IN TDX", receipt });
+        onAction?.({ kind: "seal", action: "SEALED POSITION IN TDX", receipt });
         return;
       }
 
@@ -95,15 +112,40 @@ export class BlindCallBot {
 
       // 2. React to Player A's pending raise!
       if (table.pendingRaise > 0 && table.raiserSeat === 0) {
-        const raiseChips = table.pendingRaise / CHIP_UNIT;
-        const shouldFold = this.decideFoldAgainstRaise(table, mySeat.markedPnlBps, mySeat.liquidated, raiseChips);
+        const raiseChips = Math.round(table.pendingRaise / CHIP_UNIT);
+        // In the explicitly labeled Guided Ghost Bluff Demo, fold to the player's recovery bluff!
+        const shouldFold = this.options.guidedGhostDemo
+          ? true
+          : this.decideFoldAgainstRaise(table, mySeat.markedPnlBps, mySeat.liquidated, raiseChips);
         if (shouldFold) {
           const receipt = await this.client.fold(bundle);
-          onAction?.({ action: "BOT FOLDED TO YOUR PRESSURE", receipt });
+          onAction?.({ kind: "fold", action: "FOLDED TO YOUR BLUFF", receipt });
           this.stop();
         } else {
           const receipt = await this.client.call(bundle);
-          onAction?.({ action: `BOT CALLED +$${raiseChips}`, receipt });
+          onAction?.({
+            kind: "call",
+            action: `CALLED +$${raiseChips}`,
+            amountChips: raiseChips,
+            receipt,
+          });
+        }
+        return;
+      }
+
+      // In Guided Ghost Demo, let the player experience the transient wick -> recovery -> Ghost Raise cleanly
+      if (this.options.guidedGhostDemo) {
+        // Optional Scan during recovery (~21s..16s left) so player feels real table tension before bluffing!
+        if (
+          !this.hasScannedOnce &&
+          table.bScannedAAtMs === 0 &&
+          remainingMs <= 22_000 &&
+          remainingMs >= 14_000 &&
+          table.remainingStackB >= table.scanFee
+        ) {
+          this.hasScannedOnce = true;
+          const receipt = await this.client.scanOpponent(bundle, 1);
+          onAction?.({ kind: "scan", action: "SCANNED YOUR HAND!", receipt });
         }
         return;
       }
@@ -117,11 +159,11 @@ export class BlindCallBot {
         Math.random() < 0.45
       ) {
         const receipt = await this.client.flipSides(bundle, 1, isTurboReplay);
-        onAction?.({ action: "BOT EXECUTED A MOVE", receipt });
+        onAction?.({ kind: "flip", action: "EXECUTED HIDDEN MOVE", receipt });
         return;
       }
 
-      // 4. Proactive Scan around 20s..11s remaining (gives player the 3s Counter-Flip alarm!)
+      // 4. Proactive Scan around 22s..11s remaining (gives player the 3s Counter-Flip alarm!)
       const reqCall = table.pendingRaise > 0 && table.raiserSeat === 0 ? table.pendingRaise : 0;
       if (
         !this.hasScannedOnce &&
@@ -133,7 +175,7 @@ export class BlindCallBot {
       ) {
         this.hasScannedOnce = true;
         const receipt = await this.client.scanOpponent(bundle, 1);
-        onAction?.({ action: "BOT SCANNED YOUR HAND!", receipt });
+        onAction?.({ kind: "scan", action: "SCANNED YOUR HAND!", receipt });
         return;
       }
 
@@ -148,9 +190,12 @@ export class BlindCallBot {
         const target = Math.min(maxRaise, (Math.random() < 0.5 ? 15 : 25) * CHIP_UNIT);
         if (target > 0) {
           this.hasRaisedOnce = true;
+          const chips = Math.round(target / CHIP_UNIT);
           const receipt = await this.client.raise(bundle, target);
           onAction?.({
-            action: `BOT RAISED +$${Math.round(target / CHIP_UNIT)}`,
+            kind: "raise",
+            action: `RAISED +$${chips}`,
+            amountChips: chips,
             receipt,
           });
         }

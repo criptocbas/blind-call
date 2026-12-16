@@ -1,0 +1,129 @@
+{
+  "executedAt": "2026-12-16T04:13:28.076Z",
+  "stagingServer": {
+    "url": "http://127.0.0.1:8787",
+    "runtime": "standalone-staging",
+    "sponsorPubkey": "CbRBAijxZrSre8TZWX1VWeEJSsD4Z2foEpsn1rbAJCdZ",
+    "sponsorBalanceSol": 9.6051,
+    "independentOfVite": true
+  },
+  "instrumentation": {
+    "desktopUncaughtPageErrors": 0,
+    "mobileUncaughtPageErrors": 0,
+    "walletPopupsObserved": 0,
+    "browserDialogsObserved": 0,
+    "desktopConsoleErrors": [],
+    "mobileConsoleErrors": []
+  },
+  "desktopHands": [
+    {
+      "hand": 1,
+      "mode": "guided_ghost",
+      "humanGhostPotVictory": true,
+      "headline": "GHOST POT VICTORY",
+      "netPnl": "+$15 NET PROFIT",
+      "durationMs": 27239,
+      "telemetry": {
+        "authoritativeTicksConfirmed": 6,
+        "authoritativeTicksFailed": 0,
+        "avgTickIntervalMs": 1541,
+        "maxTickGapMs": 2427,
+        "avgTickLatencyMs": 626,
+        "visualVsAuthMaxDivergenceBps": null,
+        "visualVsAuthLastDivergenceBps": null
+      },
+      "l1Proof": {
+        "signature": "5G5qsH56WMbXViyJ4CbWYLDt1k66iUrCkbPdDeK6SEgYK9tYUFDnV6FXSfNGyiMUBaQVpZ3uPL9QXgFzDWt6RQMD",
+        "slot": 533578154,
+        "blockTime": 1797394286,
+        "txVersion": 1,
+        "confirmedOnDevnetRpc": true,
+        "err": null
+      }
+    },
+    {
+      "hand": 2,
+      "mode": "live",
+      "scanSelectiveDisclosureVerified": true,
+      "flipVerified": true,
+      "headline": "READ LIKE A BOOK",
+      "netPnl": "-$60 NET LOSS",
+      "durationMs": 46202,
+      "telemetry": {
+        "authoritativeTicksConfirmed": 21,
+        "authoritativeTicksFailed": 0,
+        "avgTickIntervalMs": 1308,
+        "maxTickGapMs": 1577,
+        "avgTickLatencyMs": 425,
+        "visualVsAuthMaxDivergenceBps": 2.19,
+        "visualVsAuthLastDivergenceBps": 0
+      },
+      "l1Proof": {
+        "signature": "4S978cV5J6M13ef6BjGj6RrMjxRcGg8tuNMp6v9aGgjmdZMoxFns15TMVqnaWv3Tgh9kmNxVRHHGHthPFcbA7nKY",
+        "slot": 533578373,
+        "blockTime": 1797394338,
+        "txVersion": 1,
+        "confirmedOnDevnetRpc": true,
+        "err": null
+      }
+    },
+    {
+      "hand": 3,
+      "mode": "turbo",
+      "headline": "CAUGHT LIQUIDATED",
+      "netPnl": "-$45 NET LOSS",
+      "durationMs": 40822,
+      "telemetry": {
+        "authoritativeTicksConfirmed": 22,
+        "authoritativeTicksFailed": 0,
+        "avgTickIntervalMs": 1307,
+        "maxTickGapMs": 1537,
+        "avgTickLatencyMs": 401,
+        "visualVsAuthMaxDivergenceBps": null,
+        "visualVsAuthLastDivergenceBps": null
+      },
+      "l1Proof": {
+        "signature": "2YXLKaVbMo2KATNvn8AabADQUvsejcrcaRtqT7KRp7h2xRuFh1Rhdm2RmnD3xrH4ajUm43B3r2AZyV269bMjr1k8",
+        "slot": 533578546,
+        "blockTime": 1797394379,
+        "txVersion": 1,
+        "confirmedOnDevnetRpc": true,
+        "err": null
+      }
+    }
+  ],
+  "mobileHand": {
+    "viewport": "390x844",
+    "mode": "guided_ghost",
+    "horizontalOverflowDetected": false,
+    "headline": "GHOST POT VICTORY",
+    "netPnl": "+$10 NET PROFIT",
+    "l1Proof": {
+      "signature": "5uuXY3dhUiHobJnLuVa5pu2xeCazAR63ZUi5SSDdKjGkJ2hwZUx2A9uHUKRrKCeFhRNTGPPag2D3XyU4hTqjecUW",
+      "slot": 533578648,
+      "blockTime": 1797394403,
+      "txVersion": 1,
+      "confirmedOnDevnetRpc": true,
+      "err": null
+    }
+  },
+  "artifacts": {
+    "recordingMp4": "docs/evidence/recordings/guided-ghost-pot-hand.mp4",
+    "desktopScreenshots": [
+      "docs/evidence/screenshots/desktop/01-landing.png",
+      "docs/evidence/screenshots/desktop/02-sealing.png",
+      "docs/evidence/screenshots/desktop/03-ghost-liquidated.png",
+      "docs/evidence/screenshots/desktop/04-ghost-pot-victory.png",
+      "docs/evidence/screenshots/desktop/05-proof-drawer.png",
+      "docs/evidence/screenshots/desktop/06-live-pyth-scan-reveal.png",
+      "docs/evidence/screenshots/desktop/07-counter-flip-live.png",
+      "docs/evidence/screenshots/desktop/08-live-showdown.png"
+    ],
+    "mobileScreenshots": [
+      "docs/evidence/screenshots/mobile/01-landing-mobile.png",
+      "docs/evidence/screenshots/mobile/02-sealing-mobile.png",
+      "docs/evidence/screenshots/mobile/03-live-hand-mobile.png",
+      "docs/evidence/screenshots/mobile/04-showdown-mobile.png"
+    ]
+  }
+}

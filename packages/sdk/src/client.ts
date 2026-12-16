@@ -181,6 +181,18 @@ export interface PrivacyProofSnapshot {
   checkedAt: number;
 }
 
+export type GameMode = "live" | "turbo" | "guided_ghost";
+
+export interface MarketTelemetry {
+  authoritativeTicksConfirmed: number;
+  authoritativeTicksFailed: number;
+  avgTickIntervalMs: number | null;
+  maxTickGapMs: number | null;
+  avgTickLatencyMs: number | null;
+  visualVsAuthMaxDivergenceBps: number | null;
+  visualVsAuthLastDivergenceBps: number | null;
+}
+
 /**
  * Curated Turbo Volatility Replay multiplier paths (in bps delta from start price)
  * for clearly-labeled `TURBO VOL REPLAY` mode — includes authentic sharp liquidation
@@ -194,6 +206,18 @@ export const TURBO_REPLAY_CURVES_BPS: number[][] = [
   // Curve 2: Double-Sided Whipsaw (tests both 250x & 1000x nerves!)
   [0, -4, -10.5, -6, 3, 11, 15, 9, -2, -8, -14, -9, 2, 10, 14, 18, 12, 16, 13, 17],
 ];
+
+/**
+ * Explicitly-labeled Guided Ghost Bluff Demo curve:
+ * Triggers a swift transient liquidation wick (-13.5 bps for LONG, +13.5 bps for SHORT)
+ * that silently liquidates a 1000x position inside Intel TDX, followed immediately by a
+ * strong V-shaped recovery so the player's Ghost Raise looks completely convincing!
+ */
+export function getGuidedGhostCurveBps(playerSide: number): number[] {
+  const dir = playerSide === -1 ? -1 : 1; // +1 LONG (wick down, recover up), -1 SHORT (wick up, recover down)
+  const base = [-3, -13.5, -6, 5, 14, 20, 24, 22, 26, 29, 27, 31, 28, 30, 32, 29, 31, 33, 30, 32];
+  return base.map((v) => v * dir);
+}
 
 function enumKey<T extends string>(obj: Record<string, unknown>): T {
   const keys = Object.keys(obj);
@@ -865,11 +889,33 @@ export class BlindCallClient {
     };
   }
 
+  async finalizeUndelegate(bundle: TableBundle): Promise<ActionReceipt> {
+    const ix = await this.teeProgram.methods
+      .finalizeUndelegate()
+      .accountsPartial({
+        payer: this.burner.publicKey,
+        table: bundle.tablePda,
+        seatSecretA: bundle.seatAPda,
+        seatSecretB: bundle.seatBPda,
+        scanIntelA: bundle.scanAPda,
+        scanIntelB: bundle.scanBPda,
+        priceFeed: bundle.priceFeedPda,
+        ...this.cleanupAccounts(bundle, true),
+      })
+      .instruction();
+    const res = await sendSignedTx(this.teeConnection, [ix], this.burner, [this.burner], true);
+    return { step: "finalize_undelegate", layer: "TEE", ...res, timestamp: Date.now() };
+  }
+
   async waitForL1Settlement(
     bundle: TableBundle,
-    startedAtMs: number
+    startedAtMs: number,
+    options?: { onStatus?: (msg: string) => void; maxPolls?: number }
   ): Promise<{ table: TableState; proof: SettlementProof }> {
-    for (let i = 0; i < 30; i++) {
+    const maxPolls = options?.maxPolls ?? 28;
+    let triedFinalizeRecovery = false;
+
+    for (let i = 0; i < maxPolls; i++) {
       try {
         const info = await this.l1Connection.getAccountInfo(bundle.tablePda, "confirmed");
         if (info && info.owner.equals(BLIND_CALL_PROGRAM_ID)) {
@@ -899,7 +945,8 @@ export class BlindCallClient {
               },
             };
           }
-          if (i >= 12) {
+          if (i >= 10) {
+            options?.onStatus?.("Magic Action delayed — invoking permissionless ClaimPayout on Solana L1...");
             const claimIx = await this.l1Program.methods
               .claimPayout()
               .accountsPartial({
@@ -938,12 +985,89 @@ export class BlindCallClient {
               },
             };
           }
+        } else if (i >= 12 && !triedFinalizeRecovery) {
+          // Table still delegated on TEE after ~10s: check if stuck in Settling and recover!
+          triedFinalizeRecovery = true;
+          const teeTable = await this.fetchTable(bundle.tablePda, "TEE").catch(() => null);
+          if (teeTable && teeTable.phase === "settling") {
+            options?.onStatus?.("Reconciling TEE undelegation via FinalizeUndelegate...");
+            await this.finalizeUndelegate(bundle).catch(() => {});
+          }
         }
       } catch {
         // continue polling
       }
       await new Promise((r) => setTimeout(r, 800));
     }
-    throw new Error("Timed out waiting for L1 settlement");
+    throw new Error(
+      "L1 settlement confirmation timed out — use Retry / Reconcile to claim payouts safely."
+    );
+  }
+
+  /**
+   * User-triggered idempotent reconciliation: inspects L1 & TEE, runs `finalizeUndelegate`
+   * if still delegated in `Settling`, runs `claimPayout` if undelegated & unsettled,
+   * or returns the confirmed L1 receipt if already settled.
+   */
+  async reconcileSettlement(
+    bundle: TableBundle,
+    startedAtMs: number,
+    onStatus?: (msg: string) => void
+  ): Promise<{ table: TableState; proof: SettlementProof }> {
+    onStatus?.("Checking Solana L1 & TEE enclave state...");
+    const l1Info = await this.l1Connection.getAccountInfo(bundle.tablePda, "confirmed");
+    if (l1Info && l1Info.owner.equals(BLIND_CALL_PROGRAM_ID)) {
+      const l1Table = await this.fetchTable(bundle.tablePda, "L1");
+      if (l1Table?.settled) {
+        return this.waitForL1Settlement(bundle, startedAtMs, { onStatus, maxPolls: 3 });
+      }
+      if (l1Table && (l1Table.phase === "settling" || l1Table.phase === "settled")) {
+        onStatus?.("Table undelegated on L1 — executing ClaimPayout recovery...");
+        const claimIx = await this.l1Program.methods
+          .claimPayout()
+          .accountsPartial({
+            table: bundle.tablePda,
+            vaultAuth: bundle.vaultAuthPda,
+            tableVault: bundle.tableVaultPda,
+            authorityAAta: bundle.ataA,
+            authorityBAta: bundle.ataB,
+            tokenProgram: TOKEN_PROGRAM_ID,
+          })
+          .instruction();
+        const res = await sendSignedTx(
+          this.l1Connection,
+          [claimIx],
+          this.authority,
+          [this.authority],
+          false
+        );
+        const settledTable = (await this.fetchTable(bundle.tablePda, "L1"))!;
+        const [balAAfter, balBAfter, vaultAfter] = await Promise.all([
+          this.getChipBalance(bundle.ataA),
+          this.getChipBalance(bundle.ataB),
+          this.getChipBalance(bundle.tableVaultPda),
+        ]);
+        return {
+          table: settledTable,
+          proof: {
+            settledVia: "claim_payout_fallback",
+            l1Signature: res.signature,
+            slot: null,
+            blockTime: Math.floor(Date.now() / 1000),
+            durationMs: Date.now() - startedAtMs,
+            balAAfter,
+            balBAfter,
+            vaultAfter,
+          },
+        };
+      }
+    }
+
+    const teeTable = await this.fetchTable(bundle.tablePda, "TEE").catch(() => null);
+    if (teeTable && teeTable.phase === "settling") {
+      onStatus?.("Triggering FinalizeUndelegate on Intel TDX enclave...");
+      await this.finalizeUndelegate(bundle).catch(() => {});
+    }
+    return this.waitForL1Settlement(bundle, startedAtMs, { onStatus, maxPolls: 20 });
   }
 }

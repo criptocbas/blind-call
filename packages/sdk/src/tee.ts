@@ -127,11 +127,23 @@ export async function findL1SettlementTx(
   for (const s of sigs) {
     if (s.err) continue;
     try {
-      const tx = await l1Conn.getTransaction(s.signature, {
-        commitment: "confirmed",
-        maxSupportedTransactionVersion: 0,
+      const resp = await fetch(l1Conn.rpcEndpoint, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          method: "getTransaction",
+          params: [
+            s.signature,
+            { encoding: "json", commitment: "confirmed", maxSupportedTransactionVersion: 1 },
+          ],
+        }),
       });
-      const logs = tx?.meta?.logMessages ?? [];
+      const json = (await resp.json()) as {
+        result?: { meta?: { logMessages?: string[] } };
+      };
+      const logs = json?.result?.meta?.logMessages ?? [];
       const isSettlement = logs.some(
         (line) =>
           line.includes("Instruction: SettlePayoutsL1") ||

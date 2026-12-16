@@ -12,6 +12,7 @@
     "test:integration": "bun test tests/integration",
     "test:devnet-e2e": "bun run --cwd packages/sdk test:devnet-e2e",
     "dev:web": "bun --filter @blind-call/web dev",
-    "build:web": "bun --filter @blind-call/web build"
+    "build:web": "bun --filter @blind-call/web build",
+    "start:staging": "bun --filter @blind-call/web start:staging"
   }
 }

@@ -7,7 +7,9 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "preview": "vite preview",
-    "test:browser-e2e": "node scripts/browser-e2e-10-hands.mjs"
+    "start:staging": "bun run server/prodServer.ts",
+    "test:browser-e2e": "node scripts/browser-e2e-10-hands.mjs",
+    "test:phase2b-e2e": "node scripts/phase2b-browser-e2e.mjs"
   },
   "dependencies": {
     "@blind-call/sdk": "workspace:*",
