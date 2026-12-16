@@ -4,7 +4,9 @@ use crate::constants::*;
 use crate::errors::BlindCallError;
 use crate::events::HandStarted;
 use crate::state::{Phase, PriceFeed, SeatSecret, Table};
-use crate::utils::{resolve_authoritative_price, validate_leverage, validate_side};
+use crate::utils::{
+    compute_liq_price_e8, resolve_authoritative_price, validate_leverage, validate_side,
+};
 
 #[derive(Accounts)]
 pub struct SealHand<'info> {
@@ -82,6 +84,10 @@ pub fn handle_seal_hand(ctx: Context<SealHand>, side: i8, leverage: u16) -> Resu
         table.phase = Phase::Street1;
         table.hand_started_at_ms = now_ms;
         table.phase_ends_at_ms = now_ms.saturating_add(HAND_DURATION_MS);
+
+        // Immediately lock entry & liq price on the 2nd sealer so the first Street1 frame is synchronized!
+        seat.entry_price_e8 = start_price;
+        seat.liq_price_e8 = compute_liq_price_e8(start_price, seat.side, seat.leverage, 0)?;
 
         emit!(HandStarted {
             table: table.key(),

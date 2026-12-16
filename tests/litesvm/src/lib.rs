@@ -1093,76 +1093,144 @@ fn test_14_preparing_readiness_and_delayed_showdown_anti_snipe() {
 
 #[test]
 fn test_15_deterministic_expiration_pricing_across_delays() {
-    // Compare 3 identical LIVE hands with different showdown delays:
-    //  (A) On-time (+1s past expiry, <= 2s grace) -> reads fresh oracle at expiry ($100.40)
-    //  (B) Moderately delayed (+4s past expiry) with finish-line tick at 0:01 ($100.30) -> locks $100.30
-    //  (C) Heavily delayed (+25s past expiry) with same finish-line tick ($100.30) -> locks identical $100.30
-    //  (D) Delayed (+6s past expiry) with NO finish-line tick in final 3s -> uses fresh oracle ($99.40)
+    // Part 1: Compare 5 identical LIVE hands with finish-line tick at 0:01 ($100.30)
+    // across +0s, +1s, +4s, +25s, and +60s (stale oracle outage!) showdown delays
+    // while live post-expiry Pyth prices diverge wildly ($100.40, $99.50, $99.10, $95.00, stale).
+    // ALL 5 delays MUST produce IDENTICAL closing price, PnLs, winner, outcome, and payouts!
+    let delay_cases: [(i64, i64, bool); 5] = [
+        (0, 100_40000000, false),  // +0s exact expiry
+        (1, 99_50000000, false),   // +1s past expiry (former grace-window discontinuity!)
+        (4, 99_10000000, false),   // +4s delayed
+        (25, 95_00000000, false),  // +25s heavily delayed
+        (60, 88_00000000, true),   // +60s delayed with stale Pyth oracle outage
+    ];
 
-    // --- Case A: On-time showdown (+1s grace) ---
-    let mut env_a = TestEnv::new();
-    let pa = env_a.create_table(151, false);
-    env_a.join_table(&pa);
-    let ts_a = env_a.current_ts();
-    env_a.set_live_pyth_price(BASE_PRICE_E8, ts_a);
-    env_a.seal_hand(&pa, SEAT_A, SIDE_LONG, LEVERAGE_SAFE, true).unwrap();
-    env_a.seal_hand(&pa, SEAT_B, SIDE_SHORT, LEVERAGE_SAFE, true).unwrap();
-    env_a.advance_clock(29, 290);
-    env_a.set_live_pyth_price(100_30000000, env_a.current_ts());
-    env_a.tick_market(&pa, None, None, true).unwrap();
-    // Advance +2s (now 1s past 30s expiry -> within 2s grace window)
-    env_a.advance_clock(2, 20);
-    env_a.set_live_pyth_price(100_40000000, env_a.current_ts());
-    env_a.showdown(&pa, true).unwrap();
-    assert_eq!(env_a.fetch_anchor::<Table>(pa.table).last_price_e8, 100_40000000);
-    env_a.settle_and_verify_conservation(&pa, false, OutcomeCode::StandardPnlWin, SEAT_A);
-
-    // --- Cases B (+4s) & C (+25s): Delayed showdowns MUST produce identical deterministic price & payout ---
-    let mut delayed_prices = Vec::new();
-    let mut delayed_payouts = Vec::new();
-    for (idx, delay_past_expiry_sec) in [4i64, 25i64].into_iter().enumerate() {
+    let mut live_results = Vec::new();
+    for (idx, (delay_sec, post_expiry_price, stale_oracle)) in delay_cases.into_iter().enumerate() {
         let mut env = TestEnv::new();
-        let p = env.create_table(152 + idx as u64, false);
+        let p = env.create_table(151 + idx as u64, false);
         env.join_table(&p);
-        let ts0 = env.current_ts();
-        env.set_live_pyth_price(BASE_PRICE_E8, ts0);
+        env.set_live_pyth_price(BASE_PRICE_E8, env.current_ts());
         env.seal_hand(&p, SEAT_A, SIDE_LONG, LEVERAGE_SAFE, true).unwrap();
         env.seal_hand(&p, SEAT_B, SIDE_SHORT, LEVERAGE_SAFE, true).unwrap();
 
-        // Finish-line tick at 0:01 remaining ($100.30)
+        // Finish-line tick at t=29s (0:01 remaining): $100.30 -> Seat A LONG +15%, Seat B SHORT -15%
         env.advance_clock(29, 290);
-        env.set_live_pyth_price(100_30000000, env.current_ts());
+        let tick_ts = env.current_ts();
+        env.set_live_pyth_price(100_30000000, tick_ts);
         env.tick_market(&p, None, None, true).unwrap();
 
-        // Advance past expiry while live oracle crashes to $99.10!
-        env.advance_clock(1 + delay_past_expiry_sec, (1 + delay_past_expiry_sec) as u64 * 10);
-        env.set_live_pyth_price(99_10000000, env.current_ts());
-        env.showdown(&p, true).unwrap();
+        // Advance to phase_ends_at_ms + delay_sec
+        env.advance_clock(1 + delay_sec, (1 + delay_sec) as u64 * 10);
+        let oracle_ts = if stale_oracle { tick_ts } else { env.current_ts() };
+        env.set_live_pyth_price(post_expiry_price, oracle_ts);
 
+        // Missing oracle MUST still be rejected even when pre-expiry snapshot is locked
+        assert!(env.showdown(&p, false).is_err());
+
+        env.showdown(&p, true).unwrap();
         let t: Table = env.fetch_anchor(p.table);
-        delayed_prices.push(t.last_price_e8);
-        delayed_payouts.push((t.payout_a, t.payout_b, t.revealed_pnl_bps_a, t.revealed_pnl_bps_b));
+        live_results.push((
+            t.last_price_e8,
+            t.winner_seat,
+            t.outcome_code,
+            t.payout_a,
+            t.payout_b,
+            t.revealed_pnl_bps_a,
+            t.revealed_pnl_bps_b,
+        ));
         env.settle_and_verify_conservation(&p, false, OutcomeCode::StandardPnlWin, SEAT_A);
     }
-    assert_eq!(delayed_prices[0], 100_30000000);
-    assert_eq!(delayed_prices[0], delayed_prices[1], "+4s and +25s delays MUST lock identical finish-line price");
-    assert_eq!(delayed_payouts[0], delayed_payouts[1], "+4s and +25s delays MUST produce identical payouts & PnLs");
 
-    // --- Case D: Delayed showdown (+6s) with NO tick inside final 3s -> uses fresh live oracle ---
-    let mut env_d = TestEnv::new();
-    let pd = env_d.create_table(155, false);
-    env_d.join_table(&pd);
-    env_d.set_live_pyth_price(BASE_PRICE_E8, env_d.current_ts());
-    env_d.seal_hand(&pd, SEAT_A, SIDE_LONG, LEVERAGE_SAFE, true).unwrap();
-    env_d.seal_hand(&pd, SEAT_B, SIDE_SHORT, LEVERAGE_SAFE, true).unwrap();
-    // Last tick happened early (at 0:15 remaining -> 15s before expiry, outside final 3s window)
-    env_d.advance_clock(15, 150);
-    env_d.set_live_pyth_price(100_20000000, env_d.current_ts());
-    env_d.tick_market(&pd, None, None, true).unwrap();
-    // Advance +21s (6s past expiry) with fresh live oracle at $99.40 -> Seat B SHORT wins!
-    env_d.advance_clock(21, 210);
-    env_d.set_live_pyth_price(99_40000000, env_d.current_ts());
-    env_d.showdown(&pd, true).unwrap();
-    assert_eq!(env_d.fetch_anchor::<Table>(pd.table).last_price_e8, 99_40000000);
-    env_d.settle_and_verify_conservation(&pd, false, OutcomeCode::StandardPnlWin, SEAT_B);
+    assert_eq!(live_results[0].0, 100_30000000);
+    for (idx, res) in live_results.iter().enumerate() {
+        assert_eq!(
+            *res, live_results[0],
+            "LIVE showdown delay case {} diverged from +0s baseline!",
+            idx
+        );
+    }
+
+    // Part 2: Early last tick (t=15s, $100.20, NO tick in final 3s) across +0s, +6s, and +25s delays
+    // ALL 3 delays MUST also lock identically to the last pre-expiration price ($100.20)!
+    let mut early_tick_results = Vec::new();
+    for (idx, (delay_sec, post_price)) in [(0i64, 99_40000000i64), (6, 98_00000000), (25, 105_00000000)]
+        .into_iter()
+        .enumerate()
+    {
+        let mut env = TestEnv::new();
+        let p = env.create_table(160 + idx as u64, false);
+        env.join_table(&p);
+        env.set_live_pyth_price(BASE_PRICE_E8, env.current_ts());
+        env.seal_hand(&p, SEAT_A, SIDE_LONG, LEVERAGE_SAFE, true).unwrap();
+        env.seal_hand(&p, SEAT_B, SIDE_SHORT, LEVERAGE_SAFE, true).unwrap();
+
+        env.advance_clock(15, 150);
+        env.set_live_pyth_price(100_20000000, env.current_ts());
+        env.tick_market(&p, None, None, true).unwrap();
+
+        env.advance_clock(15 + delay_sec, (15 + delay_sec) as u64 * 10);
+        env.set_live_pyth_price(post_price, env.current_ts());
+        env.showdown(&p, true).unwrap();
+        let t: Table = env.fetch_anchor(p.table);
+        early_tick_results.push((t.last_price_e8, t.payout_a, t.payout_b, t.revealed_pnl_bps_a));
+        env.settle_and_verify_conservation(&p, false, OutcomeCode::StandardPnlWin, SEAT_A);
+    }
+    assert_eq!(early_tick_results[0].0, 100_20000000);
+    assert_eq!(early_tick_results[0], early_tick_results[1]);
+    assert_eq!(early_tick_results[0], early_tick_results[2]);
+
+    // Part 3: Turbo Replay mode across +0s, +1s, +10s delays -> identical closing price & payouts
+    let mut turbo_results = Vec::new();
+    for (idx, delay_sec) in [0i64, 1, 10].into_iter().enumerate() {
+        let mut env = TestEnv::new();
+        let p = env.create_table(170 + idx as u64, true);
+        env.join_table(&p);
+        env.seal_hand(&p, SEAT_A, SIDE_LONG, LEVERAGE_SAFE, false).unwrap();
+        env.seal_hand(&p, SEAT_B, SIDE_SHORT, LEVERAGE_SAFE, false).unwrap();
+        let pa = env.signer_a.insecure_clone();
+        env.advance_clock(28, 280);
+        env.tick_market(&p, Some(100_25000000), Some(&pa), false).unwrap();
+        env.advance_clock(2 + delay_sec, (2 + delay_sec) as u64 * 10);
+        env.showdown(&p, false).unwrap();
+        let t: Table = env.fetch_anchor(p.table);
+        turbo_results.push((t.last_price_e8, t.payout_a, t.payout_b, t.revealed_pnl_bps_a));
+        env.settle_and_verify_conservation(&p, false, OutcomeCode::StandardPnlWin, SEAT_A);
+    }
+    assert_eq!(turbo_results[0].0, 100_25000000);
+    assert_eq!(turbo_results[0], turbo_results[1]);
+    assert_eq!(turbo_results[0], turbo_results[2]);
+}
+
+#[test]
+fn test_16_second_sealer_immediate_entry_init_and_near_expiry_flip_determinism() {
+    let mut results = Vec::new();
+    for (idx, delay_sec) in [0i64, 20].into_iter().enumerate() {
+        let mut env = TestEnv::new();
+        let p = env.create_table(180 + idx as u64, false);
+        env.join_table(&p);
+        env.set_live_pyth_price(BASE_PRICE_E8, env.current_ts());
+        env.seal_hand(&p, SEAT_A, SIDE_LONG, LEVERAGE_SAFE, true).unwrap();
+        env.seal_hand(&p, SEAT_B, SIDE_LONG, LEVERAGE_DEGEN, true).unwrap();
+
+        // Second sealer (Seat B) MUST immediately have entry_price_e8 & liq_price_e8 populated!
+        let sb0: SeatSecret = env.fetch_anchor(p.seat_b);
+        assert_eq!(sb0.entry_price_e8, BASE_PRICE_E8);
+        assert_eq!(sb0.liq_price_e8, 99_90500000);
+
+        // Seat B flips at t=29s when SOL is $100.05 (+50% locked on 1000x!), NO subsequent tick_market
+        env.advance_clock(29, 290);
+        env.set_live_pyth_price(100_05000000, env.current_ts());
+        env.flip_sides(&p, SEAT_B, true).unwrap();
+
+        // Advance past expiry while oracle crashes to $98.00 -> showdown locks $100.05 deterministically!
+        env.advance_clock(1 + delay_sec, (1 + delay_sec) as u64 * 10);
+        env.set_live_pyth_price(98_00000000, env.current_ts());
+        env.showdown(&p, true).unwrap();
+        let t: Table = env.fetch_anchor(p.table);
+        results.push((t.last_price_e8, t.winner_seat, t.payout_a, t.payout_b, t.revealed_pnl_bps_b));
+        env.settle_and_verify_conservation(&p, false, OutcomeCode::StandardPnlWin, SEAT_B);
+    }
+    assert_eq!(results[0].0, 100_05000000);
+    assert_eq!(results[0], results[1], "Near-expiry flip showdown MUST be identical across delays");
 }
