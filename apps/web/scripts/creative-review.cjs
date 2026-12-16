@@ -7,8 +7,9 @@ assert(out, "Set REVIEW_DIR to a scratch directory");
 fs.mkdirSync(out, { recursive: true });
 
 const fixture = `
-window.review = (cue, n = 1, code = "ghostPot", winner = 0) => {
+window.review = async (cue, n = 1, code = "ghostPot", winner = 0) => {
   const duel = [
+    "delayed",
     "duel",
     "scan",
     "seen",
@@ -37,18 +38,11 @@ window.review = (cue, n = 1, code = "ghostPot", winner = 0) => {
     flipped = seen && cue !== "seen";
   if (cue === "duel" || cue === "active") {
     window.end = now + 30000;
-    lastPotRef.current = 0;
+    setSnapshot(null);
   }
   if (cue === "river") window.end = now + 5000;
-  if (cue === "scan") {
-    soundEngine.scanLaser();
-    window.scanned = now;
-    setScanAnimKey((k) => k + 1);
-  }
+  if (cue === "scan") window.scanned = now;
   if (cue === "seen") window.seen = now;
-  if (cue === "trap") soundEngine.flipRelay(false);
-  if (cue === "bluff" || cue === "raise" || cue === "call") soundEngine.chipSlam();
-  if (cue === "active" || cue === "preparing") soundEngine.cardSnap();
   const kind = ["raise", "call", "river", "liveRiver", "resolve"].includes(cue)
     ? "raise"
     : seen
@@ -66,14 +60,14 @@ window.review = (cue, n = 1, code = "ghostPot", winner = 0) => {
   setStage(stage);
   setErrorMsg(cue === "error" ? "Connection interrupted. Please try again." : null);
   if (cue === "error") setStage("landing");
-  setSettlementError(cue === "retry" ? "Settlement confirmation delayed. Check the table again." : null);
+
   setStatusText("Creative preview · No transaction sent");
-  setRivalScan(scan ? { scanned: true, revealedSide: -1, scannedAtMs: window.scanned } : null);
+
   const price = (i) => 150 * (1 + i / 10000);
   const curve = duel
     ? [0, 3, 7, 12, 8, 2, -4, -10, -15, -19, -14, -22, -18, -25, -21]
-    : [0, ...getGuidedGhostCurveBps(1)];
-  ticksRef.current = curve.slice(0, n).map((x) => ({ priceUsd: price(x) }));
+    : [0, -3.5,-14.5,-13,-3.5,6.5,15.5,22,26,28.5,27,30.5,29,32,30.5];
+  const chartTicks = curve.slice(0, n).map((x,sequence) => ({ priceUsd: price(x), sequence, authoritative:true }));
   const ghost = !duel && n >= 3,
     called = ["call", "river", "liveRiver", "resolve"].includes(cue);
   const costA = (scan ? 5 : 0) + (bet ? 40 : called ? 20 : 0),
@@ -94,12 +88,13 @@ window.review = (cue, n = 1, code = "ghostPot", winner = 0) => {
           ? 60
           : 20
     : 20 + costA + costB;
-  if (result) lastPotRef.current = 0;
-  updateTableState({
+  const table = {
+    startPriceE8:150e8, lastPriceE8:Math.round(chartTicks.at(-1).priceUsd*1e8),
+    committedA:(10+costA)*u, committedB:(10+costB)*u,
     bSealed: true,
     aSealed: stage !== "sealing",
-    phase: stage === "sealing" ? "sealing" : ["river", "liveRiver"].includes(cue) ? "street2" : "street1",
-    phaseEndsAtMs: stage === "sealing" ? now + 5000 : window.end || now + 30000,
+    phase: result ? "settled" : stage === "sealing" ? "sealing" : ["river", "liveRiver"].includes(cue) ? "street2" : "street1",
+    phaseEndsAtMs: cue === "delayed" ? now - 6000 : stage === "sealing" ? now + 5000 : window.end || now + 30000,
     remainingStackA: (90 - costA) * u,
     remainingStackB: (90 - costB) * u,
     pot: pot * u,
@@ -138,8 +133,8 @@ window.review = (cue, n = 1, code = "ghostPot", winner = 0) => {
           : code === "counterFlipTrap"
             ? -1250
             : -550,
-  });
-  setMySeat(
+  };
+  const seat =
     stage === "sealing"
       ? null
       : {
@@ -148,13 +143,46 @@ window.review = (cue, n = 1, code = "ghostPot", winner = 0) => {
           sealed: true,
           entryPriceE8: flipped ? 15003000000 : 150e8,
           liqPriceE8: duel ? (flipped ? 15063012000 : 14943000000) : 14985750000,
-          markedPnlBps: flipped ? (4 - curve[n - 1]) * 250 : curve[n - 1] * (duel ? 250 : 1000),
+          realizedPnlBps: flipped ? 500 : 0,
+          markedPnlBps: ghost ? -10000 : flipped ? (4 - curve[n - 1]) * 250 : curve[n - 1] * (duel ? 250 : 1000),
           liquidated: ghost,
           flipUsed: flipped,
           counterFlipped: flipped,
-        },
-  );
-  setSettlement(stage === "finished" ? { l1Signature: "" } : null);
+        };
+  const engine = new GameplaySessionController({
+    mode,
+    initialPythUsd: 150,
+    client: {
+      fetchAtomicHandState: async () => ({
+        table, seat, slot: n, fetchedAtMs: now,
+        rivalScan: scan ? { scanned: true, revealedSide: -1, scannedAtMs: window.scanned } : null,
+      }),
+      waitForL1Settlement: async () => {
+        throw new Error("Settlement confirmation delayed. Check the table again.");
+      },
+      reconcileSettlement: async () => {
+        window.retries++;
+        await new Promise(resolve => setTimeout(resolve, 100));
+        return { table, proof: { l1Signature: "", vaultAfter: 0 } };
+      },
+    },
+  });
+  const snap = await engine.start();
+  if (cue === "retry") {
+    window.retries = 0;
+    controller.current = engine;
+    unsubscribe.current = engine.subscribe(next => {
+      setSnapshot(next);
+      setStage(next.stage);
+    });
+    await engine.runTickOnce();
+    return;
+  }
+  engine.stop();
+  setNowMs(now);
+  setSnapshot({ ...snap, chartTicks, stage,
+    settlement: stage === "finished" ? { l1Signature: "" } : null });
+
 };
 `;
 async function run(browser, name, width, height) {
@@ -251,10 +279,18 @@ async function run(browser, name, width, height) {
   await snap("02-prepare", 2200);
   await show("sealing");
   await snap("03-seal", 1800);
+  for (const id of ["pick-short", "pick-long", "pick-lev-50", "pick-lev-250", "pick-lev-1000"])
+    assert(await p.getByTestId(id).isDisabled());
+  assert(await p.getByTestId("seal-hand-btn").isEnabled());
   await show("active", 2);
   await snap("04-active", 1500);
   await show("live", 3);
   await snap("05-liquidation", 1700);
+  assert.equal(await p.locator(".dock button:enabled").count(), 0);
+  assert(await p.evaluate(() => {
+    const { price, liq, liquidated } = document.querySelector("canvas").dataset;
+    return +price < +liq && liquidated === "true" && !!document.querySelector(".bluff");
+  }).then(Boolean));
   if (movie)
     for (let i = 4; i < 10; i++) {
       await show("live", i);
@@ -262,6 +298,7 @@ async function run(browser, name, width, height) {
     }
   await show("live", 10);
   await snap("06-recovery", 1250);
+  assert(await p.getByTestId("btn-raise").isEnabled());
   await show("bluff", 11);
   await snap("07-bluff", 1150);
   await show("settling", 11);
@@ -327,8 +364,18 @@ async function run(browser, name, width, height) {
       if (winner === 2) assert.match(await p.locator(".score").innerText(), /2.5/);
       if (code === "foldWin") assert.equal(await p.getByText("HAND HIDDEN").count(), 2);
     }
+    await show("delayed", 2);
+    await snap("delayed");
+    assert(await p.getByTestId("sync-delayed").isVisible());
+    assert.equal(await p.locator(".dock button:enabled").count(), 0);
     await show("retry");
     await snap("retry");
+    await p.getByTestId("retry-settlement-btn").evaluate(button => {
+      button.click();
+      button.click();
+    });
+    await p.getByTestId("showdown-modal").waitFor();
+    assert.equal(await p.evaluate(() => window.retries), 1);
     await show("error");
     await snap("error");
     await p.getByText("dismiss").click();
@@ -352,7 +399,10 @@ async function run(browser, name, width, height) {
       ["laptop", 1280, 720],
       ["mini", 360, 740],
     ];
-    await Promise.all(sizes.slice(0, process.env.MOVIE ? 1 : 4).map((s) => run(browser, ...s)));
+    const results = await Promise.allSettled(
+      sizes.slice(0, process.env.MOVIE ? 1 : 4).map((s) => run(browser, ...s)),
+    );
+    for (const result of results) if (result.status === "rejected") throw result.reason;
   } finally {
     await browser.close();
   }

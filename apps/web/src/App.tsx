@@ -76,11 +76,14 @@ export function App() {
   const actionBusy = snapshot?.actionBusy;
   const guided = snapshot?.guidedGhost;
   const remainingMs = Math.max(0, (table?.phaseEndsAtMs ?? 0) - nowMs);
+  const delayed = stage === "live" && snapshot && table &&
+    (nowMs - snapshot.timing.capturedAtMs > 5_000 || nowMs - table.phaseEndsAtMs > 5_000);
   // Refresh clock gates between controller emissions using the SDK reducer.
   const caps =
     snapshot?.stage === "live"
       ? deriveActionCapabilities({
           ...snapshot,
+          actionBusy: snapshot.actionBusy || !!delayed || remainingMs === 0,
           remainingMs,
           seatIdx: 0,
         })
@@ -620,7 +623,12 @@ export function App() {
                 <i style={{ transform: "scaleX(" + counterScanRemainingMs / COUNTER_FLIP_WINDOW_MS + ")" }} />
               </div>
             ) : null}
-            {stage === "live" && mySeat?.liquidated ? (
+            {delayed ? (
+              <div role="status" className="intel" data-testid="sync-delayed">
+                <b>TABLE UPDATE DELAYED</b>
+                <span>Showing the last confirmed hand. Keep this tab open.</span>
+              </div>
+            ) : stage === "live" && mySeat?.liquidated ? (
               <div className="bluff" role="status" data-testid="ghost-banner">
                 <img src="/ghost.webp" alt="" />
                 <div>
