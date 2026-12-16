@@ -1,9 +1,4 @@
-import {
-  CHIP_UNIT,
-  type GameMode,
-  type SettlementProof,
-  type TableState,
-} from "@blind-call/sdk";
+import { CHIP_UNIT, type GameMode, type SettlementProof, type TableState } from "@blind-call/sdk";
 
 interface ShowdownModalProps {
   table: TableState;
@@ -125,6 +120,7 @@ export function ShowdownModal({
   onRematch,
   onOpenProof,
 }: ShowdownModalProps) {
+  const ghost = table.outcomeCode === "ghostPot" && table.winnerSeat === 0;
   const pres = presentOutcome(table);
   const netChipsA = Math.round((table.payoutA - table.depositA) / CHIP_UNIT);
   const returnedChipsA = Math.round(table.payoutA / CHIP_UNIT);
@@ -137,94 +133,120 @@ export function ShowdownModal({
       : netChipsA < 0
         ? `-$${Math.abs(netChipsA)} NET LOSS`
         : "$0 EVEN";
-  const netHeroColor =
-    netChipsA > 0 ? "text-long" : netChipsA < 0 ? "text-short" : "text-ink-primary";
+  const netHeroColor = netChipsA > 0 ? "text-long" : netChipsA < 0 ? "text-short" : "text-ink-primary";
 
   return (
     <div
       data-testid="showdown-modal"
-      className="absolute inset-0 flex items-center justify-center bg-void/82 backdrop-blur-sm rounded-xl z-30 p-3 sm:p-4 overflow-y-auto"
+      className={
+        ghost
+          ? "receipt"
+          : "absolute inset-0 flex items-center justify-center bg-void/82 backdrop-blur-sm rounded-xl z-30 p-3 sm:p-4 overflow-y-auto"
+      }
     >
       <div
         className={`max-w-md w-full bg-obsidian/98 border rounded-2xl p-5 sm:p-6 text-center space-y-4 shadow-2xl ${pres.borderClass}`}
       >
-        <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-pot-dim/80 border border-brass/80 text-pot font-mono text-[10px] sm:text-[11px] font-bold uppercase tracking-wider">
-          {pres.badge}
-        </div>
-
-        <div className="space-y-1">
-          <h2
-            data-testid="showdown-headline"
-            className={`font-display text-4xl sm:text-5xl font-extrabold tracking-wider uppercase leading-none ${pres.accentClass}`}
-          >
-            {pres.headline}
-          </h2>
-          <p className="text-xs sm:text-sm text-ink-secondary">{pres.subtitle}</p>
-        </div>
-
-        {/* HERO NET PROFIT / LOSS */}
-        <div className="rounded-xl bg-chassis border border-rail py-3 px-4">
-          <div
-            data-testid="showdown-net-pnl"
-            className={`font-display text-3xl sm:text-4xl font-extrabold tracking-wider tabular-nums-strict ${netHeroColor}`}
-          >
-            {netHeroText}
+        {ghost ? (
+          <div className="win">
+            <img src="/ghost.webp" alt="" />
+            <div className="kicker">♠　BLIND CALL　 /　 VEX-09 FOLDED</div>
+            <h2 data-testid="showdown-headline">
+              GHOST POT <em>VICTORY</em>
+            </h2>
+            <div className="score">
+              <div>
+                POSITION<strong>−100%</strong>
+              </div>
+              <div data-testid="showdown-net-pnl">
+                NET PROFIT<strong>+${netChipsA}</strong>
+              </div>
+            </div>
+            <p>
+              {formatRevealedHand(table.revealedSideA, table.revealedLevA, true)} · ${returnedChipsA}{" "}
+              returned · Demo chips
+            </p>
           </div>
-          <div className="mt-0.5 font-mono text-[11px] text-ink-secondary tabular-nums-strict">
-            Returned to Wallet: <span className="text-ink-primary font-bold">${returnedChipsA}</span>{" "}
-            <span className="text-ink-muted">·</span> Buy-in: ${Math.round(table.depositA / CHIP_UNIT)}{" "}
-            <span className="text-ink-muted">·</span>{" "}
-            {settlement.settledVia === "magic_action" ? "Magic Action L1 ✓" : "ClaimPayout L1 ✓"}
-          </div>
-        </div>
+        ) : (
+          <>
+            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-pot-dim/80 border border-brass/80 text-pot font-mono text-[10px] sm:text-[11px] font-bold uppercase tracking-wider">
+              {pres.badge}
+            </div>
 
-        {/* REVEALED HANDS BREAKDOWN */}
-        <div className="grid grid-cols-2 gap-2.5 text-left font-mono text-xs bg-chassis/80 border border-rail rounded-xl p-3">
-          <div className="space-y-1">
-            <div className="text-[10px] text-ink-muted uppercase">YOU (SEAT A)</div>
-            <div className="text-[11px] font-bold text-ink-primary">
-              {formatRevealedHand(table.revealedSideA, table.revealedLevA, table.revealedLiqA)}
+            <div className="space-y-1">
+              <h2
+                data-testid="showdown-headline"
+                className={`font-display text-4xl sm:text-5xl font-extrabold tracking-wider uppercase leading-none ${pres.accentClass}`}
+              >
+                {pres.headline}
+              </h2>
+              <p className="text-xs sm:text-sm text-ink-secondary">{pres.subtitle}</p>
             </div>
-            <div
-              className={`text-xs font-bold ${
-                table.revealedLiqA
-                  ? "text-danger"
-                  : table.revealedPnlBpsA >= 0
-                    ? "text-long"
-                    : "text-short"
-              }`}
-            >
-              PnL: {table.revealedPnlBpsA >= 0 ? "+" : ""}
-              {(table.revealedPnlBpsA / 100).toFixed(1)}%
-            </div>
-            <div className="text-[10px] text-ink-secondary">
-              {netChipsA >= 0 ? `+$${netChipsA}` : `-$${Math.abs(netChipsA)}`} (${returnedChipsA} ret)
-            </div>
-          </div>
 
-          <div className="space-y-1 border-l border-rail pl-2.5">
-            <div className="text-[10px] text-ink-muted uppercase">VEX-09 (SEAT B)</div>
-            <div className="text-[11px] font-bold text-ink-primary">
-              {formatRevealedHand(table.revealedSideB, table.revealedLevB, table.revealedLiqB)}
+            {/* HERO NET PROFIT / LOSS */}
+            <div className="rounded-xl bg-chassis border border-rail py-3 px-4">
+              <div
+                data-testid="showdown-net-pnl"
+                className={`font-display text-3xl sm:text-4xl font-extrabold tracking-wider tabular-nums-strict ${netHeroColor}`}
+              >
+                {netHeroText}
+              </div>
+              <div className="mt-0.5 font-mono text-[11px] text-ink-secondary tabular-nums-strict">
+                Returned to Wallet: <span className="text-ink-primary font-bold">${returnedChipsA}</span>{" "}
+                <span className="text-ink-muted">·</span> Buy-in: $
+                {Math.round(table.depositA / CHIP_UNIT)} <span className="text-ink-muted">·</span>{" "}
+                {settlement.settledVia === "magic_action" ? "Magic Action L1 ✓" : "ClaimPayout L1 ✓"}
+              </div>
             </div>
-            <div
-              className={`text-xs font-bold ${
-                table.revealedLiqB
-                  ? "text-danger"
-                  : table.revealedPnlBpsB >= 0
-                    ? "text-long"
-                    : "text-short"
-              }`}
-            >
-              PnL: {table.revealedPnlBpsB >= 0 ? "+" : ""}
-              {(table.revealedPnlBpsB / 100).toFixed(1)}%
-            </div>
-            <div className="text-[10px] text-ink-secondary">
-              {netChipsB >= 0 ? `+$${netChipsB}` : `-$${Math.abs(netChipsB)}`} (${returnedChipsB} ret)
-            </div>
-          </div>
-        </div>
 
+            {/* REVEALED HANDS BREAKDOWN */}
+            <div className="grid grid-cols-2 gap-2.5 text-left font-mono text-xs bg-chassis/80 border border-rail rounded-xl p-3">
+              <div className="space-y-1">
+                <div className="text-[10px] text-ink-muted uppercase">YOU (SEAT A)</div>
+                <div className="text-[11px] font-bold text-ink-primary">
+                  {formatRevealedHand(table.revealedSideA, table.revealedLevA, table.revealedLiqA)}
+                </div>
+                <div
+                  className={`text-xs font-bold ${
+                    table.revealedLiqA
+                      ? "text-danger"
+                      : table.revealedPnlBpsA >= 0
+                        ? "text-long"
+                        : "text-short"
+                  }`}
+                >
+                  PnL: {table.revealedPnlBpsA >= 0 ? "+" : ""}
+                  {(table.revealedPnlBpsA / 100).toFixed(1)}%
+                </div>
+                <div className="text-[10px] text-ink-secondary">
+                  {netChipsA >= 0 ? `+$${netChipsA}` : `-$${Math.abs(netChipsA)}`} (${returnedChipsA} ret)
+                </div>
+              </div>
+
+              <div className="space-y-1 border-l border-rail pl-2.5">
+                <div className="text-[10px] text-ink-muted uppercase">VEX-09 (SEAT B)</div>
+                <div className="text-[11px] font-bold text-ink-primary">
+                  {formatRevealedHand(table.revealedSideB, table.revealedLevB, table.revealedLiqB)}
+                </div>
+                <div
+                  className={`text-xs font-bold ${
+                    table.revealedLiqB
+                      ? "text-danger"
+                      : table.revealedPnlBpsB >= 0
+                        ? "text-long"
+                        : "text-short"
+                  }`}
+                >
+                  PnL: {table.revealedPnlBpsB >= 0 ? "+" : ""}
+                  {(table.revealedPnlBpsB / 100).toFixed(1)}%
+                </div>
+                <div className="text-[10px] text-ink-secondary">
+                  {netChipsB >= 0 ? `+$${netChipsB}` : `-$${Math.abs(netChipsB)}`} (${returnedChipsB} ret)
+                </div>
+              </div>
+            </div>
+          </>
+        )}
         {/* NEXT HAND MODE SWITCHER */}
         <div className="grid grid-cols-3 gap-1 p-1 rounded-lg bg-chassis border border-rail">
           <button
@@ -249,7 +271,7 @@ export function ShowdownModal({
                 : "text-ink-secondary hover:text-ink-primary"
             }`}
           >
-            ⚡ TURBO
+            TURBO
           </button>
           <button
             type="button"
@@ -261,7 +283,7 @@ export function ShowdownModal({
                 : "text-ink-secondary hover:text-ink-primary"
             }`}
           >
-            👻 GHOST DEMO
+            GHOST DEMO
           </button>
         </div>
 

@@ -67,7 +67,7 @@ export function LiveChartCanvas({
       const padBot = 22;
 
       // Subtle background grid lines
-      ctx.strokeStyle = "rgba(29, 42, 38, 0.5)";
+      ctx.strokeStyle = "rgba(29, 42, 38, 0.75)";
       ctx.lineWidth = 1;
       for (let i = 0; i <= 4; i++) {
         const y = padTop + ((h - padTop - padBot) / 4) * i;
@@ -76,20 +76,6 @@ export function LiveChartCanvas({
         ctx.lineTo(plotW, y);
         ctx.stroke();
       }
-
-      // Street 1 | River vertical dashed brass seam at 50%
-      ctx.save();
-      ctx.setLineDash([4, 6]);
-      ctx.strokeStyle = "rgba(140, 111, 46, 0.42)";
-      ctx.beginPath();
-      ctx.moveTo(plotW * 0.5, 16);
-      ctx.lineTo(plotW * 0.5, h - 10);
-      ctx.stroke();
-      ctx.fillStyle = "rgba(150, 163, 158, 0.48)";
-      ctx.font = '700 9px "JetBrains Mono", monospace';
-      ctx.fillText("STREET 1", Math.max(8, plotW * 0.5 - 56), 13);
-      ctx.fillText("RIVER", plotW * 0.5 + 8, 13);
-      ctx.restore();
 
       const pts = ticksRef.current;
       if (pts.length === 0) {
@@ -158,12 +144,12 @@ export function LiveChartCanvas({
           (side === -1 && latest <= entryPriceUsd));
 
       const lineColor = liquidated
-        ? "#7A8582"
+        ? "#fff6d8"
         : entryPriceUsd === null
           ? "#64D2FF"
           : isWinning
-            ? "#00E599"
-            : "#FF3B5C";
+            ? "#ddff18"
+            : "#ff5348";
 
       // Shaded Liquidation Danger Zone (visible ONLY to you!)
       if (liqPriceUsd && liqPriceUsd > 0 && liqPriceUsd >= minP && liqPriceUsd <= maxP) {
@@ -214,13 +200,13 @@ export function LiveChartCanvas({
         const lx = Math.max(6, plotW - tw - 6);
         const lyBox = side === -1 ? Math.min(h - 20, ly + 4) : Math.max(4, ly - 18);
         ctx.fillStyle = "rgba(47, 12, 20, 0.94)";
-        ctx.strokeStyle = "#FF3B5C";
+        ctx.strokeStyle = "#ff5348";
         ctx.lineWidth = 1;
         ctx.beginPath();
         ctx.roundRect(lx, lyBox, tw, 16, 4);
         ctx.fill();
         ctx.stroke();
-        ctx.fillStyle = "#FF3B5C";
+        ctx.fillStyle = "#ff5348";
         ctx.fillText(liqLabel, lx + 6, lyBox + 11.5);
         ctx.restore();
       }
@@ -241,7 +227,7 @@ export function LiveChartCanvas({
         const label = `ENTRY $${entryPriceUsd.toFixed(4)}`;
         ctx.font = '600 10px "JetBrains Mono", monospace';
         const tw = ctx.measureText(label).width + 10;
-        const eyBox = Math.max(4, ey - 18);
+        const eyBox = Math.max(4, Math.min(h - 20, ey + (side === 1 ? -20 : 4)));
         ctx.fillStyle = "rgba(17, 22, 25, 0.92)";
         ctx.strokeStyle = "rgba(150, 163, 158, 0.45)";
         ctx.beginPath();
@@ -278,7 +264,7 @@ export function LiveChartCanvas({
         liquidated
           ? "rgba(122, 133, 130, 0.16)"
           : isWinning
-            ? "rgba(0, 229, 153, 0.22)"
+            ? "rgba(218, 255, 16, 0.22)"
             : entryPriceUsd === null
               ? "rgba(100, 210, 255, 0.16)"
               : "rgba(255, 59, 92, 0.22)"
@@ -339,7 +325,7 @@ export function LiveChartCanvas({
       ctx.restore();
 
       // Mode watermark bottom-left
-      ctx.fillStyle = "rgba(150, 163, 158, 0.5)";
+      ctx.fillStyle = "rgba(150, 163, 158, 0.75)";
       ctx.font = '600 9px "JetBrains Mono", monospace';
       const watermark =
         gameMode === "guided_ghost"

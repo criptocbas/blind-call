@@ -64,7 +64,7 @@ export function OpponentSeatRail({
         <div
           className={`relative shrink-0 w-10 h-10 sm:w-12 sm:h-12 rounded-xl bg-chassis border-2 flex items-center justify-center transition-all ${ringColor}`}
         >
-          <RivalAvatarSvg />
+          <img className="fox" alt="" src="/vex.webp" />
           <span
             className={`absolute -bottom-1 -right-1 w-3 h-3 rounded-full border-2 border-obsidian ${
               sealed ? "bg-long" : "bg-pot animate-pulse"
@@ -116,34 +116,9 @@ export function OpponentSeatRail({
           data-testid="opponent-stack"
           className="text-sm sm:text-lg font-bold text-ink-primary flex items-center justify-end gap-1"
         >
-          <span className="inline-block w-2 h-2 rounded-full bg-pot/80" />
-          ${stackChips}
+          <span className="inline-block w-2 h-2 rounded-full bg-pot/80" />${stackChips}
         </div>
       </div>
     </section>
-  );
-}
-
-function RivalAvatarSvg() {
-  return (
-    <svg className="w-7 h-7 sm:w-8 sm:h-8" viewBox="0 0 36 36" fill="none" aria-hidden="true">
-      {/* Hooded quant silhouette */}
-      <path
-        d="M18 4L29 12V24L18 32L7 24V12L18 4Z"
-        fill="#111619"
-        stroke="#2A3633"
-        strokeWidth="1.4"
-      />
-      <path
-        d="M11 16L18 11L25 16L23 24H13L11 16Z"
-        fill="#0A222E"
-        stroke="#64D2FF"
-        strokeWidth="1.2"
-      />
-      {/* Glowing visor eyes */}
-      <path d="M13.5 17.5H16.8" stroke="#64D2FF" strokeWidth="2" strokeLinecap="round" />
-      <path d="M19.2 17.5H22.5" stroke="#64D2FF" strokeWidth="2" strokeLinecap="round" />
-      <path d="M15 22.5H21" stroke="#E5B84B" strokeWidth="1.4" strokeLinecap="round" />
-    </svg>
   );
 }

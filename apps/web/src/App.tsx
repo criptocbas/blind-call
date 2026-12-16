@@ -1,3 +1,4 @@
+import { Lobby } from "./components/Lobby";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActionReceipt,
@@ -49,14 +50,7 @@ interface BootstrappedSession {
   attested: boolean;
 }
 
-type UiStage =
-  | "landing"
-  | "bootstrapping"
-  | "preparing"
-  | "sealing"
-  | "live"
-  | "settling"
-  | "finished";
+type UiStage = "landing" | "bootstrapping" | "preparing" | "sealing" | "live" | "settling" | "finished";
 
 const EMPTY_TELEMETRY: MarketTelemetry = {
   authoritativeTicksConfirmed: 0,
@@ -190,7 +184,7 @@ export function App() {
       lastPotRef.current = next.pot;
       setTable(next);
     },
-    [launchChipFlight]
+    [launchChipFlight],
   );
 
   const stopLoops = useCallback(() => {
@@ -285,7 +279,7 @@ export function App() {
         const { table: settledTable, proof } = await sess.clientA.waitForL1Settlement(
           bundle,
           startedAtMs,
-          { onStatus: setStatusText }
+          { onStatus: setStatusText },
         );
         updateTableState(settledTable);
         setSettlement(proof);
@@ -301,11 +295,11 @@ export function App() {
         setSettlementError(
           err instanceof Error
             ? err.message
-            : "Settlement confirmation timed out — click Retry / Reconcile to recover."
+            : "Settlement confirmation timed out — click Retry / Reconcile to recover.",
         );
       }
     },
-    [stopLoops, updateTableState]
+    [stopLoops, updateTableState],
   );
 
   const handleReconcileSettlement = async () => {
@@ -318,7 +312,7 @@ export function App() {
       const { table: settledTable, proof } = await sess.clientA.reconcileSettlement(
         bundle,
         settlingStartRef.current || Date.now(),
-        setStatusText
+        setStatusText,
       );
       updateTableState(settledTable);
       setSettlement(proof);
@@ -379,7 +373,11 @@ export function App() {
         setStatusText("Creating Devnet table & preparing private Intel TDX session...");
 
         const tableId = BigInt(Date.now()) * 100n + BigInt(Math.floor(Math.random() * 99));
-        const { bundle, receipts: setupReceipts, initialPythUsd } = await sess.clientA.setupBotHand({
+        const {
+          bundle,
+          receipts: setupReceipts,
+          initialPythUsd,
+        } = await sess.clientA.setupBotHand({
           tableId,
           mint: sess.mint,
           ataA: sess.ataA,
@@ -399,7 +397,10 @@ export function App() {
         telemetryAccRef.current.lastAuthPriceUsd = initialPythUsd;
 
         // Run live hardware privacy isolation probes immediately for the Proof Drawer
-        void sess.clientA.probePrivacyProof(bundle).then(setPrivacyProof).catch(() => {});
+        void sess.clientA
+          .probePrivacyProof(bundle)
+          .then(setPrivacyProof)
+          .catch(() => {});
 
         const initialTable = await sess.clientA.fetchTable(bundle.tablePda, "TEE");
         if (initialTable) updateTableState(initialTable);
@@ -425,14 +426,13 @@ export function App() {
                 guidedGhostDemo: true,
                 guidedRivalSide: pickSideRef.current === SIDE_LONG ? SIDE_SHORT : SIDE_LONG,
               }
-            : undefined
+            : undefined,
         );
 
         // Continuous authoritative market ticker & state sync
         let curveStep = 0;
         let baseAnchorE8 = BigInt(Math.round(initialPythUsd * 1e8));
-        const randomCurve =
-          TURBO_REPLAY_CURVES_BPS[handsCompleted % TURBO_REPLAY_CURVES_BPS.length];
+        const randomCurve = TURBO_REPLAY_CURVES_BPS[handsCompleted % TURBO_REPLAY_CURVES_BPS.length];
 
         let tickBusy = false;
         tickLoopRef.current = setInterval(async () => {
@@ -484,7 +484,7 @@ export function App() {
                 const r = await sess.clientA.tickMarket(
                   bundle,
                   isTurboOnchain,
-                  isTurboOnchain ? baseAnchorE8 : undefined
+                  isTurboOnchain ? baseAnchorE8 : undefined,
                 );
                 addReceipt(r);
               } catch {
@@ -502,9 +502,7 @@ export function App() {
                 const bps = activeCurve[Math.min(curveStep, activeCurve.length - 1)];
                 curveStep++;
                 const jitter = isGuidedDemo ? 0 : (Math.random() - 0.5) * 0.6;
-                nextTurboE8 = BigInt(
-                  Math.round(Number(baseAnchorE8) * (1 + (bps + jitter) / 10_000))
-                );
+                nextTurboE8 = BigInt(Math.round(Number(baseAnchorE8) * (1 + (bps + jitter) / 10_000)));
               }
               try {
                 const r = await sess.clientA.tickMarket(bundle, isTurboOnchain, nextTurboE8);
@@ -594,7 +592,7 @@ export function App() {
       stopLoops,
       syncTelemetryState,
       updateTableState,
-    ]
+    ],
   );
 
   const isTurboOnchain = gameMode !== "live";
@@ -785,24 +783,29 @@ export function App() {
     return null;
   }, [receipts]);
 
+  const recovered =
+    mySeat?.liquidated &&
+    latestPriceUsd !== null &&
+    (latestPriceUsd - mySeat.entryPriceE8 / 1e8) * mySeat.side >= 0;
+
   const modeBadge =
     gameMode === "guided_ghost"
-      ? { label: "👻 GUIDED GHOST DEMO", cls: "bg-short-dim/90 border-danger/60 text-danger" }
+      ? { label: "GUIDED GHOST DEMO", cls: "bg-short-dim/90 border-danger/60 text-danger" }
       : gameMode === "turbo"
-        ? { label: "⚡ TURBO VOL REPLAY", cls: "bg-pot-dim/70 border-brass text-pot" }
+        ? { label: "TURBO VOL REPLAY", cls: "bg-pot-dim/70 border-brass text-pot" }
         : { label: "● LIVE PYTH SOL/USD", cls: "bg-long-dim border-long/45 text-long" };
 
   return (
     <div
-      className={`felt-surface h-dvh w-full overflow-hidden flex flex-col text-ink-primary select-none ${
+      className={`room h-dvh w-full flex flex-col text-ink-primary select-none ${
         counterScanRemainingMs > 0 ? "counter-scan-alarm" : ""
       }`}
     >
       {/* TOP BAR */}
-      <header className="h-12 sm:h-14 shrink-0 px-3 sm:px-5 border-b border-rail/80 bg-chassis/85 backdrop-blur flex items-center justify-between gap-2">
+      <header className="mast h-12 sm:h-14 shrink-0 px-3 sm:px-5 border-b border-rail/80 bg-chassis/85 backdrop-blur flex items-center justify-between gap-2">
         <div className="flex items-center gap-2 sm:gap-3 min-w-0">
           <span className="font-display text-xl sm:text-2xl font-extrabold tracking-widest uppercase text-ink-primary shrink-0">
-            ♠ BLIND CALL
+            <b>♠</b> BLIND CALL
           </span>
           <span
             data-testid="active-mode-badge"
@@ -832,9 +835,7 @@ export function App() {
           >
             <span className="h-2 w-2 rounded-full bg-tee animate-pulse shrink-0" />
             <span>{attested ? "TDX" : "TEE"}</span>
-            {lastTeeLatency !== null && (
-              <span className="hidden sm:inline">· {lastTeeLatency}ms</span>
-            )}
+            {lastTeeLatency !== null && <span className="hidden sm:inline">· {lastTeeLatency}ms</span>}
           </button>
 
           <button
@@ -864,444 +865,385 @@ export function App() {
         </div>
       )}
 
-      {/* MAIN FELT ARENA */}
-      <main
-        key={tableSlamKey > 0 ? `arena-${tableSlamKey}` : "arena-0"}
-        className={`flex-1 relative flex flex-col justify-between p-2.5 sm:p-4 max-w-5xl w-full mx-auto min-h-0 gap-2 sm:gap-3 ${
-          tableSlamKey > 0 ? "animate-table-slam" : ""
-        }`}
-      >
-        {/* OPPONENT SEAT RAIL */}
-        <OpponentSeatRail
-          sealed={Boolean(table?.bSealed)}
-          scannedSide={rivalScan?.scanned ? rivalScan.revealedSide : null}
-          scanAnimKey={scanAnimKey}
-          stackChips={table ? Math.round(table.remainingStackB / CHIP_UNIT) : 90}
-          lastActivity={botActivity}
-          activityKey={botActivityKey}
-          isGuidedDemo={gameMode === "guided_ghost"}
-          facingRaiseChips={facingRaiseChips}
-        />
-
-        {/* CENTER BATTLEFIELD: LIVE MARKET CHART + POT + CLOCK */}
-        <div className="flex-1 flex flex-col bg-obsidian/75 border border-rail rounded-xl p-2.5 sm:p-3 min-h-0 relative shadow-xl">
-          <div className="flex items-center justify-between mb-1.5 sm:mb-2 px-0.5 gap-2">
-            <div className="font-mono tabular-nums-strict min-w-0">
-              <div className="text-[9px] sm:text-[10px] text-ink-muted uppercase tracking-wider">
-                SOL/USD
-              </div>
-              <div
-                className="text-base sm:text-xl font-bold text-ink-primary truncate"
-                data-testid="live-price"
-              >
-                {latestPriceUsd !== null ? `$${latestPriceUsd.toFixed(4)}` : "$--.--"}
-              </div>
-            </div>
-
-            <PotCenterpiece
-              potChips={table ? Math.round(table.pot / CHIP_UNIT) : 0}
-              potAnimKey={potAnimKey}
-              flights={chipFlights}
-            />
-
-            <div className="text-right font-mono tabular-nums-strict shrink-0">
-              <div className="text-[9px] sm:text-[10px] text-ink-muted uppercase tracking-wider">
-                {table?.phase === "sealing"
-                  ? "SEAL CLOCK"
-                  : table?.phase === "street2"
-                    ? "RIVER"
-                    : "STREET 1"}
-              </div>
-              <div
-                className={`font-display text-2xl sm:text-3xl font-extrabold leading-none ${
-                  remainingMs > 0 && remainingMs <= 5_000 ? "text-danger" : "text-ink-primary"
-                }`}
-                data-testid="hand-clock"
-              >
-                00:{(remainingMs / 1000).toFixed(1).padStart(4, "0")}
-              </div>
-            </div>
-          </div>
-
-          <div className="flex-1 min-h-[175px] relative">
-            <LiveChartCanvas
-              ticksRef={ticksRef}
-              entryPriceUsd={mySeat && mySeat.entryPriceE8 > 0 ? mySeat.entryPriceE8 / 1e8 : null}
-              liqPriceUsd={mySeat && mySeat.liqPriceE8 > 0 ? mySeat.liqPriceE8 / 1e8 : null}
-              side={mySeat?.side ?? 0}
-              liquidated={Boolean(mySeat?.liquidated)}
-              gameMode={gameMode}
-            />
-
-            {/* COUNTER-SCAN 3s TRAP BANNER */}
-            {counterScanRemainingMs > 0 && (
-              <div
-                data-testid="counter-scan-banner"
-                className="absolute top-2.5 left-1/2 -translate-x-1/2 px-3.5 py-1.5 rounded-lg bg-danger/95 text-ink-primary font-display tracking-wider uppercase text-sm sm:text-lg shadow-2xl animate-pulse whitespace-nowrap z-10"
-              >
-                ⚠ EYES ON YOUR HAND — SLAM FLIP ({(counterScanRemainingMs / 1000).toFixed(1)}s)
-              </div>
-            )}
-
-            {/* SILENT LIQUIDATION GHOST OVERLAY */}
-            {stage === "live" && mySeat?.liquidated && (
-              <div
-                data-testid="ghost-banner"
-                className="absolute bottom-2.5 left-1/2 -translate-x-1/2 max-w-[92%] px-3.5 py-2 rounded-xl bg-short-dim/95 border border-danger text-center shadow-[0_0_28px_rgba(255,30,56,0.35)] z-10"
-              >
-                <div className="font-display text-base sm:text-xl font-extrabold tracking-widest uppercase text-danger leading-tight">
-                  SILENTLY LIQUIDATED — GHOST STATE
-                </div>
-                <div className="text-[10px] sm:text-[11px] font-mono text-ink-primary mt-0.5">
-                  {gameMode === "guided_ghost"
-                    ? "VEX-09 can't see it! SOL just recovered — slam RAISE to steal a Ghost Pot!"
-                    : "Opponent can't see it. Bluff a FOLD before 00:00 to steal a Ghost Pot!"}
-                </div>
-              </div>
-            )}
-          </div>
-        </div>
-
-        {/* YOUR SEAT + TWO POSITION CARDS + ACTION DOCK */}
-        <section
-          aria-label="Your Seat and Controls"
-          className="bg-obsidian/92 border border-rail rounded-xl p-2.5 sm:p-3.5 space-y-2.5 shadow-xl"
+      {stage === "landing" ? (
+        <Lobby mode={gameMode} select={setGameMode} play={() => void startHand()} />
+      ) : (
+        <main
+          className={`arena flex-1 relative flex flex-col justify-between p-2.5 sm:p-4 max-w-5xl w-full mx-auto min-h-0 gap-2 sm:gap-3 ${
+            tableSlamKey % 2 ? "animate-table-slam" : tableSlamKey ? "slam-again" : ""
+          }`}
         >
-          <div className="flex items-center justify-between gap-2 flex-wrap sm:flex-nowrap">
-            <div className="flex items-center gap-2.5 sm:gap-3.5 min-w-0">
-              <HoleCardPair
-                variant="player"
-                sealed={Boolean(mySeat?.sealed)}
-                side={mySeat?.side ?? 0}
-                leverage={mySeat?.leverage ?? 0}
-                liquidated={Boolean(mySeat?.liquidated)}
-                counterFlipped={Boolean(mySeat?.counterFlipped)}
-              />
+          <div className="table-play" inert={stage !== "live" && stage !== "sealing"}>
+            {/* OPPONENT SEAT RAIL */}
+            <OpponentSeatRail
+              sealed={Boolean(table?.bSealed)}
+              scannedSide={rivalScan?.scanned ? rivalScan.revealedSide : null}
+              scanAnimKey={scanAnimKey}
+              stackChips={table ? Math.round(table.remainingStackB / CHIP_UNIT) : 90}
+              lastActivity={botActivity}
+              activityKey={botActivityKey}
+              isGuidedDemo={gameMode === "guided_ghost"}
+              facingRaiseChips={facingRaiseChips}
+            />
 
-              <div className="font-mono tabular-nums-strict min-w-0">
-                <div className="text-[9px] sm:text-[10px] text-ink-muted uppercase tracking-wider">
-                  YOUR PNL
-                </div>
-                <div
-                  data-testid="player-pnl"
-                  className={`text-base sm:text-xl font-bold leading-tight ${
-                    mySeat?.liquidated
-                      ? "text-danger"
-                      : (mySeat?.markedPnlBps ?? 0) >= 0
-                        ? "text-long"
-                        : "text-short"
-                  }`}
-                >
-                  {mySeat?.liquidated
-                    ? "-100% GHOST"
-                    : `${(mySeat?.markedPnlBps ?? 0) >= 0 ? "+" : ""}${(
-                        (mySeat?.markedPnlBps ?? 0) / 100
-                      ).toFixed(2)}%`}
-                </div>
-                {mySeat?.counterFlipped && (
-                  <span
-                    data-testid="trap-sprung-badge"
-                    className="inline-block mt-0.5 px-1.5 py-0.5 rounded bg-pot-dim border border-pot text-pot text-[9px] font-bold"
+            {/* CENTER BATTLEFIELD: LIVE MARKET CHART + POT + CLOCK */}
+            <div className="board flex-1 flex flex-col bg-obsidian/75 border border-rail rounded-xl p-2.5 sm:p-3 min-h-0 relative shadow-xl">
+              <div className="flex items-center justify-between mb-1.5 sm:mb-2 px-0.5 gap-2">
+                <div className="font-mono tabular-nums-strict min-w-0">
+                  <div className="text-[9px] sm:text-[10px] text-ink-muted uppercase tracking-wider">
+                    SOL/USD
+                  </div>
+                  <div
+                    className="text-base sm:text-xl font-bold text-ink-primary truncate"
+                    data-testid="live-price"
                   >
-                    ⚡ TRAP SPRUNG
-                  </span>
+                    {latestPriceUsd !== null ? `$${latestPriceUsd.toFixed(4)}` : "$--.--"}
+                  </div>
+                </div>
+
+                <PotCenterpiece
+                  potChips={table ? Math.round(table.pot / CHIP_UNIT) : 0}
+                  potAnimKey={potAnimKey}
+                  flights={chipFlights}
+                />
+
+                <div className="text-right font-mono tabular-nums-strict shrink-0">
+                  <div className="text-[9px] sm:text-[10px] text-ink-muted uppercase tracking-wider">
+                    {table?.phase === "sealing"
+                      ? "SEAL CLOCK"
+                      : table?.phase === "street2"
+                        ? "RIVER"
+                        : "STREET 1"}
+                  </div>
+                  <div
+                    className={`font-display text-2xl sm:text-3xl font-extrabold leading-none ${
+                      remainingMs > 0 && remainingMs <= 5_000 ? "text-danger" : "text-ink-primary"
+                    }`}
+                    data-testid="hand-clock"
+                  >
+                    00:{(remainingMs / 1000).toFixed(1).padStart(4, "0")}
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex-1 min-h-[175px] relative">
+                <LiveChartCanvas
+                  ticksRef={ticksRef}
+                  entryPriceUsd={mySeat && mySeat.entryPriceE8 > 0 ? mySeat.entryPriceE8 / 1e8 : null}
+                  liqPriceUsd={mySeat && mySeat.liqPriceE8 > 0 ? mySeat.liqPriceE8 / 1e8 : null}
+                  side={mySeat?.side ?? 0}
+                  liquidated={Boolean(mySeat?.liquidated)}
+                  gameMode={gameMode}
+                />
+
+                {/* COUNTER-SCAN 3s TRAP BANNER */}
+                {counterScanRemainingMs > 0 && (
+                  <div
+                    data-testid="counter-scan-banner"
+                    className="absolute top-2.5 left-1/2 -translate-x-1/2 px-3.5 py-1.5 rounded-lg bg-danger/95 text-ink-primary font-display tracking-wider uppercase text-sm sm:text-lg shadow-2xl animate-pulse whitespace-nowrap z-10"
+                  >
+                    ⚠ EYES ON YOUR HAND — SLAM FLIP ({(counterScanRemainingMs / 1000).toFixed(1)}s)
+                  </div>
                 )}
               </div>
             </div>
 
-            <div className="text-right font-mono tabular-nums-strict ml-auto shrink-0">
-              <div className="text-[9px] sm:text-[10px] text-ink-muted uppercase tracking-wider">
-                YOUR STACK
-              </div>
-              <div className="text-sm sm:text-lg font-bold text-ink-primary flex items-center justify-end gap-1">
-                <span className="inline-block w-2 h-2 rounded-full bg-long/80" />$
-                {table ? Math.round(table.remainingStackA / CHIP_UNIT) : 90}
-              </div>
-            </div>
-          </div>
-
-          {/* SEALING OR LIVE ACTION BAR */}
-          {stage === "sealing" && !table?.aSealed ? (
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-2 border-t border-rail">
-              <div className="flex items-center justify-between sm:justify-start gap-1.5 flex-wrap">
-                <div className="flex items-center gap-1.5">
-                  <button
-                    type="button"
-                    data-testid="pick-long"
-                    onClick={() => setPickSide(SIDE_LONG)}
-                    className={`px-3.5 py-2 rounded-lg font-display text-base sm:text-lg font-bold uppercase border cursor-pointer transition ${
-                      pickSide === SIDE_LONG
-                        ? "bg-long-dim border-long text-long shadow-[0_0_16px_rgba(0,229,153,0.2)]"
-                        : "bg-chassis border-steel text-ink-secondary"
-                    }`}
-                  >
-                    ▲ LONG
-                  </button>
-                  <button
-                    type="button"
-                    data-testid="pick-short"
-                    onClick={() => setPickSide(SIDE_SHORT)}
-                    className={`px-3.5 py-2 rounded-lg font-display text-base sm:text-lg font-bold uppercase border cursor-pointer transition ${
-                      pickSide === SIDE_SHORT
-                        ? "bg-short-dim border-short text-short shadow-[0_0_16px_rgba(255,59,92,0.2)]"
-                        : "bg-chassis border-steel text-ink-secondary"
-                    }`}
-                  >
-                    ▼ SHORT
-                  </button>
+            {stage === "live" && mySeat?.liquidated ? (
+              <div className="bluff" role="status" data-testid="ghost-banner">
+                <img src="/ghost.webp" alt="" />
+                <div>
+                  <strong>SILENTLY LIQUIDATED</strong>
+                  <p key={String(recovered)}>
+                    {table?.pendingRaise && !facingRaise
+                      ? "Bluff committed. Waiting for VEX-09."
+                      : facingRaise
+                        ? "VEX-09 raised. Your liquidation is still hidden."
+                        : !canRaise
+                          ? "Your liquidation is hidden. Raising is unavailable."
+                          : recovered
+                            ? "Price recovered. You didn’t. VEX-09 can’t see it. Bluff now."
+                            : "VEX-09 can’t see it. Raise to bluff a fold."}
+                  </p>
                 </div>
+              </div>
+            ) : gameMode === "guided_ghost" && (stage === "live" || stage === "sealing") ? (
+              <div className="tip">
+                {stage === "sealing"
+                  ? "Choose 1000X for the guided liquidation. Seal your hand."
+                  : mySeat?.leverage !== 1000 || mySeat.flipUsed
+                    ? "The scripted wick targets 1000X. Play to showdown or raise."
+                    : "Hold your nerve. Wait for liquidation before you bluff."}
+              </div>
+            ) : null}
 
-                <div className="flex items-center gap-1 sm:ml-1.5">
-                  {LEVERAGE_TIERS.map((lev) => (
-                    <button
-                      key={lev}
-                      type="button"
-                      data-testid={`pick-lev-${lev}`}
-                      onClick={() => setPickLev(lev)}
-                      className={`px-2.5 sm:px-3 py-2 rounded-lg font-mono text-xs font-bold border cursor-pointer transition ${
-                        pickLev === lev
-                          ? "bg-pot-dim border-pot text-pot-bright"
-                          : "bg-chassis border-steel text-ink-secondary"
+            {/* YOUR SEAT + TWO POSITION CARDS + ACTION DOCK */}
+            <section
+              aria-label="Your Seat and Controls"
+              className="dock bg-obsidian/92 border border-rail rounded-xl p-2.5 sm:p-3.5 space-y-2.5 shadow-xl"
+            >
+              <div className="flex items-center justify-between gap-2 flex-wrap sm:flex-nowrap">
+                <div className="flex items-center gap-2.5 sm:gap-3.5 min-w-0">
+                  <HoleCardPair
+                    variant="player"
+                    sealed={Boolean(mySeat?.sealed)}
+                    side={mySeat?.side ?? 0}
+                    leverage={mySeat?.leverage ?? 0}
+                    liquidated={Boolean(mySeat?.liquidated)}
+                    counterFlipped={Boolean(mySeat?.counterFlipped)}
+                  />
+
+                  <div className="font-mono tabular-nums-strict min-w-0">
+                    <div className="text-[9px] sm:text-[10px] text-ink-muted uppercase tracking-wider">
+                      YOUR PNL
+                    </div>
+                    <div
+                      data-testid="player-pnl"
+                      className={`text-base sm:text-xl font-bold leading-tight ${
+                        mySeat?.liquidated
+                          ? "text-danger"
+                          : (mySeat?.markedPnlBps ?? 0) >= 0
+                            ? "text-long"
+                            : "text-short"
                       }`}
                     >
-                      {lev}X
-                    </button>
-                  ))}
+                      {mySeat?.liquidated
+                        ? "-100% GHOST"
+                        : `${(mySeat?.markedPnlBps ?? 0) >= 0 ? "+" : ""}${(
+                            (mySeat?.markedPnlBps ?? 0) / 100
+                          ).toFixed(2)}%`}
+                    </div>
+                    {mySeat && mySeat.liqPriceE8 > 0 && (
+                      <div className="limit">LIQ ${(mySeat.liqPriceE8 / 1e8).toFixed(4)}</div>
+                    )}
+                    {mySeat?.counterFlipped && (
+                      <span
+                        data-testid="trap-sprung-badge"
+                        className="inline-block mt-0.5 px-1.5 py-0.5 rounded bg-pot-dim border border-pot text-pot text-[9px] font-bold"
+                      >
+                        ⚡ TRAP SPRUNG
+                      </span>
+                    )}
+                  </div>
+                </div>
+
+                <div className="text-right font-mono tabular-nums-strict ml-auto shrink-0">
+                  <div className="text-[9px] sm:text-[10px] text-ink-muted uppercase tracking-wider">
+                    YOUR STACK
+                  </div>
+                  <div className="text-sm sm:text-lg font-bold text-ink-primary flex items-center justify-end gap-1">
+                    <span className="inline-block w-2 h-2 rounded-full bg-long/80" />$
+                    {table ? Math.round(table.remainingStackA / CHIP_UNIT) : 90}
+                  </div>
                 </div>
               </div>
 
-              <button
-                type="button"
-                data-testid="seal-hand-btn"
-                disabled={actionBusy}
-                onClick={handleSeal}
-                className="w-full sm:w-auto px-6 py-2.5 rounded-lg bg-pot hover:bg-pot-bright disabled:opacity-50 text-void font-display text-xl font-extrabold tracking-widest uppercase shadow-lg cursor-pointer transition"
-              >
-                {actionBusy
-                  ? "SEALING..."
-                  : gameMode === "guided_ghost"
-                    ? "SEAL & START DEMO"
-                    : "SEAL IN TEE"}
-              </button>
-            </div>
-          ) : (
-            <div className="grid grid-cols-5 gap-1.5 sm:gap-2 pt-2 border-t border-rail">
-              <button
-                type="button"
-                data-testid="btn-scan"
-                disabled={!canScan}
-                onClick={handleScan}
-                className="py-2.5 px-1 rounded-lg bg-tee-dim border border-tee/50 text-tee font-mono text-[10px] sm:text-xs font-bold disabled:opacity-30 hover:bg-tee/20 cursor-pointer transition"
-              >
-                SCAN $5
-              </button>
+              {/* SEALING OR LIVE ACTION BAR */}
+              {stage === "sealing" && !table?.aSealed ? (
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-2 border-t border-rail">
+                  <div className="flex items-center justify-between sm:justify-start gap-1.5 flex-wrap">
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        data-testid="pick-long"
+                        onClick={() => setPickSide(SIDE_LONG)}
+                        className={`px-3.5 py-2 rounded-lg font-display text-base sm:text-lg font-bold uppercase border cursor-pointer transition ${
+                          pickSide === SIDE_LONG
+                            ? "bg-long-dim border-long text-long shadow-[0_0_16px_rgba(0,229,153,0.2)]"
+                            : "bg-chassis border-steel text-ink-secondary"
+                        }`}
+                      >
+                        ▲ LONG
+                      </button>
+                      <button
+                        type="button"
+                        data-testid="pick-short"
+                        onClick={() => setPickSide(SIDE_SHORT)}
+                        className={`px-3.5 py-2 rounded-lg font-display text-base sm:text-lg font-bold uppercase border cursor-pointer transition ${
+                          pickSide === SIDE_SHORT
+                            ? "bg-short-dim border-short text-short shadow-[0_0_16px_rgba(255,59,92,0.2)]"
+                            : "bg-chassis border-steel text-ink-secondary"
+                        }`}
+                      >
+                        ▼ SHORT
+                      </button>
+                    </div>
 
-              <button
-                type="button"
-                data-testid="btn-flip"
-                disabled={!canFlip}
-                onClick={handleFlip}
-                className={`py-2.5 px-1 rounded-lg border font-mono text-[10px] sm:text-xs font-bold disabled:opacity-30 cursor-pointer transition ${
-                  counterScanRemainingMs > 0
-                    ? "bg-danger text-ink-primary border-danger animate-pulse scale-[1.03]"
-                    : "bg-chassis border-steel text-ink-primary hover:border-pot"
-                }`}
-              >
-                {mySeat?.flipUsed ? "FLIPPED" : "FLIP"}
-              </button>
+                    <div className="flex items-center gap-1 sm:ml-1.5">
+                      {LEVERAGE_TIERS.map((lev) => (
+                        <button
+                          key={lev}
+                          type="button"
+                          data-testid={`pick-lev-${lev}`}
+                          onClick={() => setPickLev(lev)}
+                          className={`px-2.5 sm:px-3 py-2 rounded-lg font-mono text-xs font-bold border cursor-pointer transition ${
+                            pickLev === lev
+                              ? "bg-pot-dim border-pot text-pot-bright"
+                              : "bg-chassis border-steel text-ink-secondary"
+                          }`}
+                        >
+                          {lev}X
+                        </button>
+                      ))}
+                    </div>
+                  </div>
 
-              <button
-                type="button"
-                data-testid="btn-fold"
-                disabled={!facingRaise || actionBusy || stage !== "live"}
-                onClick={handleFold}
-                className="py-2.5 px-1 rounded-lg bg-chassis border border-steel text-ink-secondary font-mono text-[10px] sm:text-xs font-bold disabled:opacity-30 hover:text-short hover:border-short cursor-pointer transition"
-              >
-                FOLD
-              </button>
+                  <button
+                    type="button"
+                    data-testid="seal-hand-btn"
+                    disabled={actionBusy}
+                    onClick={handleSeal}
+                    className="w-full sm:w-auto px-6 py-2.5 rounded-lg bg-pot hover:bg-pot-bright disabled:opacity-50 text-void font-display text-xl font-extrabold tracking-widest uppercase shadow-lg cursor-pointer transition"
+                  >
+                    {actionBusy
+                      ? "SEALING..."
+                      : gameMode === "guided_ghost"
+                        ? "SEAL & START DEMO"
+                        : "SEAL IN TEE"}
+                  </button>
+                </div>
+              ) : (
+                <div className="grid grid-cols-5 gap-1.5 sm:gap-2 pt-2 border-t border-rail">
+                  <button
+                    type="button"
+                    data-testid="btn-scan"
+                    disabled={!canScan}
+                    onClick={handleScan}
+                    className="py-2.5 px-1 rounded-lg bg-tee-dim border border-tee/50 text-tee font-mono text-[10px] sm:text-xs font-bold disabled:opacity-30 hover:bg-tee/20 cursor-pointer transition"
+                  >
+                    SCAN $5
+                  </button>
 
-              <button
-                type="button"
-                data-testid="btn-call"
-                disabled={!facingRaise || actionBusy || stage !== "live"}
-                onClick={handleCall}
-                className={`py-2.5 px-1 rounded-lg font-mono text-[10px] sm:text-xs font-bold disabled:opacity-30 cursor-pointer transition ${
-                  facingRaise
-                    ? "bg-ink-primary text-void shadow-[0_0_16px_rgba(242,239,233,0.3)]"
-                    : "bg-chassis border border-steel text-ink-muted"
-                }`}
-              >
-                {facingRaise ? `CALL $${facingRaiseChips}` : "CHECK"}
-              </button>
+                  <button
+                    type="button"
+                    data-testid="btn-flip"
+                    disabled={!canFlip}
+                    onClick={handleFlip}
+                    className={`py-2.5 px-1 rounded-lg border font-mono text-[10px] sm:text-xs font-bold disabled:opacity-30 cursor-pointer transition ${
+                      counterScanRemainingMs > 0
+                        ? "bg-danger text-ink-primary border-danger animate-pulse scale-[1.03]"
+                        : "bg-chassis border-steel text-ink-primary hover:border-pot"
+                    }`}
+                  >
+                    {mySeat?.flipUsed ? "FLIPPED" : "FLIP"}
+                  </button>
 
-              <button
-                type="button"
-                data-testid="btn-raise"
-                disabled={!canRaise}
-                onClick={() => handleRaise(Math.min(maxRaiseChips, mySeat?.liquidated ? 40 : 20))}
-                className={`py-2.5 px-1 rounded-lg font-display text-sm sm:text-lg font-extrabold tracking-wider uppercase disabled:opacity-30 cursor-pointer transition ${
-                  mySeat?.liquidated && canRaise
-                    ? "bg-pot-bright text-void shadow-[0_0_24px_rgba(229,184,75,0.65)] animate-pulse"
-                    : "bg-pot hover:bg-pot-bright text-void"
-                }`}
-              >
-                {mySeat?.liquidated
-                  ? `BLUFF +$${Math.min(maxRaiseChips, 40)}`
-                  : `RAISE +$${Math.min(maxRaiseChips, 20)}`}
-              </button>
+                  <button
+                    type="button"
+                    data-testid="btn-fold"
+                    disabled={!facingRaise || actionBusy || stage !== "live"}
+                    onClick={handleFold}
+                    className="py-2.5 px-1 rounded-lg bg-chassis border border-steel text-ink-secondary font-mono text-[10px] sm:text-xs font-bold disabled:opacity-30 hover:text-short hover:border-short cursor-pointer transition"
+                  >
+                    FOLD
+                  </button>
+
+                  <button
+                    type="button"
+                    data-testid="btn-call"
+                    disabled={!facingRaise || actionBusy || stage !== "live"}
+                    onClick={handleCall}
+                    className={`py-2.5 px-1 rounded-lg font-mono text-[10px] sm:text-xs font-bold disabled:opacity-30 cursor-pointer transition ${
+                      facingRaise
+                        ? "bg-ink-primary text-void shadow-[0_0_16px_rgba(242,239,233,0.3)]"
+                        : "bg-chassis border border-steel text-ink-muted"
+                    }`}
+                  >
+                    {facingRaise ? `CALL $${facingRaiseChips}` : "CHECK"}
+                  </button>
+
+                  <button
+                    type="button"
+                    data-testid="btn-raise"
+                    disabled={!canRaise}
+                    onClick={() => handleRaise(Math.min(maxRaiseChips, mySeat?.liquidated ? 40 : 20))}
+                    className={`py-2.5 px-1 rounded-lg font-display text-sm sm:text-lg font-extrabold tracking-wider uppercase disabled:opacity-30 cursor-pointer transition ${
+                      mySeat?.liquidated && canRaise
+                        ? "bg-pot-bright text-void shadow-[0_0_24px_rgba(229,184,75,0.65)] animate-pulse"
+                        : "bg-pot hover:bg-pot-bright text-void"
+                    }`}
+                  >
+                    {table?.pendingRaise && !facingRaise
+                      ? "BET IN"
+                      : mySeat?.liquidated
+                        ? `BLUFF +$${Math.min(maxRaiseChips, 40)}`
+                        : `RAISE +$${Math.min(maxRaiseChips, 20)}`}
+                  </button>
+                </div>
+              )}
+            </section>
+          </div>
+          {/* BOOTSTRAPPING / PREPARING / SETTLING OVERLAY WITH RECOVERY */}
+          {(stage === "bootstrapping" || stage === "preparing" || stage === "settling") && (
+            <div className="waiting absolute inset-0 flex items-center justify-center bg-void/78 backdrop-blur-xs rounded-xl z-20 p-4">
+              <div className="max-w-sm w-full bg-obsidian border border-rail rounded-2xl p-6 text-center space-y-3.5 shadow-2xl">
+                {stage !== "settling" ? (
+                  <>
+                    <img src="/vex.webp" alt="" />
+                    <h2>MEET VEX-09</h2>
+                    <p>
+                      {gameMode === "guided_ghost"
+                        ? "Seal at 1000X. Let the price wipe you out. VEX-09 can’t see the damage, so raise on the rebound."
+                        : "A scan reveals direction only. Flip after a scan to leave VEX-09 with stale intel."}
+                    </p>
+                  </>
+                ) : (
+                  table?.outcomeCode === "ghostPot" && table.winnerSeat === 0 && <h2>VEX-09 FOLDED</h2>
+                )}
+                {!settlementError && (
+                  <div className="h-8 w-8 mx-auto rounded-full border-2 border-tee border-t-transparent animate-spin" />
+                )}
+                <div className="font-display text-2xl uppercase tracking-wider text-ink-primary">
+                  {stage === "settling"
+                    ? settlementError
+                      ? "SETTLEMENT RECOVERY"
+                      : "SETTLING ON SOLANA L1"
+                    : "PREPARING PRIVATE TABLE"}
+                </div>
+                <div className="text-xs font-mono text-ink-secondary" data-testid="status-text">
+                  {settlementError ?? statusText}
+                </div>
+
+                {stage === "settling" && (settlementError || settlingElapsedSec >= 10) && (
+                  <div className="pt-2 space-y-2 border-t border-rail">
+                    <button
+                      type="button"
+                      data-testid="retry-settlement-btn"
+                      disabled={reconciling}
+                      onClick={() => void handleReconcileSettlement()}
+                      className="w-full py-2.5 rounded-lg bg-pot hover:bg-pot-bright disabled:opacity-50 text-void font-display text-lg font-extrabold tracking-wider uppercase cursor-pointer"
+                    >
+                      {reconciling ? "RECONCILING..." : "RETRY / RECONCILE L1 SETTLEMENT"}
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="abort-settling-btn"
+                      onClick={() => {
+                        stopLoops();
+                        setStage("landing");
+                      }}
+                      className="w-full py-2 rounded-lg bg-chassis border border-steel text-ink-secondary font-mono text-xs hover:text-ink-primary cursor-pointer"
+                    >
+                      RETURN TO LOBBY
+                    </button>
+                  </div>
+                )}
+              </div>
             </div>
           )}
-        </section>
 
-        {/* DIRECT-INTO-THE-ARENA LANDING OVERLAY */}
-        {stage === "landing" && (
-          <div className="absolute inset-0 flex items-center justify-center bg-void/72 backdrop-blur-xs rounded-xl z-20 p-3 sm:p-4">
-            <div className="max-w-md w-full bg-obsidian/96 border border-rail rounded-2xl p-5 sm:p-7 text-center space-y-4 sm:space-y-5 shadow-2xl">
-              <div className="space-y-1.5">
-                <div className="font-display text-4xl sm:text-5xl font-extrabold tracking-widest uppercase">
-                  ♠ BLIND CALL
-                </div>
-                <p className="text-xs sm:text-sm text-ink-secondary">
-                  Play the chart. Bluff the margin. A 30-second leveraged Hold&apos;em duel where
-                  you can win the pot even after silent liquidation.
-                </p>
-              </div>
-
-              <div className="space-y-2">
-                <div className="grid grid-cols-3 gap-1.5 p-1 rounded-xl bg-chassis border border-rail">
-                  <button
-                    type="button"
-                    data-testid="mode-live"
-                    onClick={() => setGameMode("live")}
-                    className={`py-2 px-1 rounded-lg font-mono text-[10px] sm:text-[11px] font-bold cursor-pointer transition ${
-                      gameMode === "live"
-                        ? "bg-long-dim text-long border border-long/45"
-                        : "text-ink-secondary hover:text-ink-primary"
-                    }`}
-                  >
-                    ● LIVE PYTH
-                  </button>
-                  <button
-                    type="button"
-                    data-testid="mode-turbo"
-                    onClick={() => setGameMode("turbo")}
-                    className={`py-2 px-1 rounded-lg font-mono text-[10px] sm:text-[11px] font-bold cursor-pointer transition ${
-                      gameMode === "turbo"
-                        ? "bg-pot-dim text-pot border border-brass"
-                        : "text-ink-secondary hover:text-ink-primary"
-                    }`}
-                  >
-                    ⚡ TURBO
-                  </button>
-                  <button
-                    type="button"
-                    data-testid="mode-guided"
-                    onClick={() => setGameMode("guided_ghost")}
-                    className={`py-2 px-1 rounded-lg font-mono text-[10px] sm:text-[11px] font-bold cursor-pointer transition ${
-                      gameMode === "guided_ghost"
-                        ? "bg-short-dim text-danger border border-danger/60"
-                        : "text-ink-secondary hover:text-ink-primary"
-                    }`}
-                  >
-                    👻 GHOST DEMO
-                  </button>
-                </div>
-
-                <div className="text-[11px] font-mono text-ink-secondary bg-chassis/70 border border-rail/70 rounded-lg px-3 py-2 text-left">
-                  {gameMode === "guided_ghost" ? (
-                    <span>
-                      <strong className="text-danger">SCRIPTED DEMO SCENARIO:</strong> Experience a
-                      real onchain transient liquidation → V-recovery → Ghost Bluff Fold → Solana L1
-                      settlement. Competitive modes stay 100% unscripted.
-                    </span>
-                  ) : gameMode === "turbo" ? (
-                    <span>
-                      <strong className="text-pot">COMPETITIVE TURBO REPLAY:</strong> High-volatility
-                      replay tape against an independent, unscripted TDX Bot.
-                    </span>
-                  ) : (
-                    <span>
-                      <strong className="text-long">COMPETITIVE LIVE PYTH:</strong> Real-time Pyth
-                      Lazer SOL/USD feed streaming directly inside Intel TDX.
-                    </span>
-                  )}
-                </div>
-              </div>
-
-              <button
-                type="button"
-                data-testid="play-hand-btn"
-                onClick={() => void startHand()}
-                className="w-full py-3.5 rounded-xl bg-pot hover:bg-pot-bright text-void font-display text-2xl font-extrabold tracking-widest uppercase shadow-[0_0_24px_rgba(229,184,75,0.28)] cursor-pointer transition"
-              >
-                {gameMode === "guided_ghost" ? "PLAY GUIDED GHOST HAND" : "PLAY A HAND"}
-              </button>
-
-              <div className="text-[10px] sm:text-[11px] font-mono text-ink-muted">
-                Demo chips · Zero gas mid-hand · Intel TDX Private ER on Solana Devnet
-              </div>
-            </div>
-          </div>
-        )}
-
-        {/* BOOTSTRAPPING / PREPARING / SETTLING OVERLAY WITH RECOVERY */}
-        {(stage === "bootstrapping" || stage === "preparing" || stage === "settling") && (
-          <div className="absolute inset-0 flex items-center justify-center bg-void/78 backdrop-blur-xs rounded-xl z-20 p-4">
-            <div className="max-w-sm w-full bg-obsidian border border-rail rounded-2xl p-6 text-center space-y-3.5 shadow-2xl">
-              {!settlementError && (
-                <div className="h-8 w-8 mx-auto rounded-full border-2 border-tee border-t-transparent animate-spin" />
-              )}
-              <div className="font-display text-2xl uppercase tracking-wider text-ink-primary">
-                {stage === "settling"
-                  ? settlementError
-                    ? "SETTLEMENT RECOVERY"
-                    : "SETTLING ON SOLANA L1"
-                  : "PREPARING PRIVATE TABLE"}
-              </div>
-              <div className="text-xs font-mono text-ink-secondary" data-testid="status-text">
-                {settlementError ?? statusText}
-              </div>
-
-              {stage === "settling" && (settlementError || settlingElapsedSec >= 10) && (
-                <div className="pt-2 space-y-2 border-t border-rail">
-                  <button
-                    type="button"
-                    data-testid="retry-settlement-btn"
-                    disabled={reconciling}
-                    onClick={() => void handleReconcileSettlement()}
-                    className="w-full py-2.5 rounded-lg bg-pot hover:bg-pot-bright disabled:opacity-50 text-void font-display text-lg font-extrabold tracking-wider uppercase cursor-pointer"
-                  >
-                    {reconciling ? "RECONCILING..." : "RETRY / RECONCILE L1 SETTLEMENT"}
-                  </button>
-                  <button
-                    type="button"
-                    data-testid="abort-settling-btn"
-                    onClick={() => {
-                      stopLoops();
-                      setStage("landing");
-                    }}
-                    className="w-full py-2 rounded-lg bg-chassis border border-steel text-ink-secondary font-mono text-xs hover:text-ink-primary cursor-pointer"
-                  >
-                    RETURN TO LOBBY
-                  </button>
-                </div>
-              )}
-            </div>
-          </div>
-        )}
-
-        {/* SHOWDOWN / GHOST POT MODAL */}
-        {stage === "finished" && table && settlement && (
-          <ShowdownModal
-            table={table}
-            settlement={settlement}
-            gameMode={gameMode}
-            onChangeMode={setGameMode}
-            onRematch={() => void startHand()}
-            onOpenProof={() => setProofOpen(true)}
-          />
-        )}
-      </main>
+          {/* SHOWDOWN / GHOST POT MODAL */}
+          {stage === "finished" && table && settlement && (
+            <ShowdownModal
+              table={table}
+              settlement={settlement}
+              gameMode={gameMode}
+              onChangeMode={setGameMode}
+              onRematch={() => void startHand()}
+              onOpenProof={() => setProofOpen(true)}
+            />
+          )}
+        </main>
+      )}
 
       <TeeProofDrawer
         open={proofOpen}
