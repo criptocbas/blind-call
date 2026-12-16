@@ -11,6 +11,7 @@ import {
   TURBO_REPLAY_CURVES_BPS,
   TableBundle,
   TableState,
+  withTimeout,
 } from "./client";
 import {
   COUNTER_FLIP_WINDOW_MS,
@@ -143,6 +144,16 @@ export interface SynchronizedMarketTelemetry extends MarketTelemetry {
   lastSyncSlot: number | null;
 }
 
+export interface ConnectionHealthState {
+  lastSuccessfulSyncAtMs: number;
+  consecutivePollFailures: number;
+  lastPollError: string | null;
+  isStalled: boolean;
+  expiredWithoutSettlement: boolean;
+  recoveryAvailable: boolean;
+  stallReason: string | null;
+}
+
 export interface GameplayStateSnapshot {
   mode: GameMode;
   stage: GameplayStage;
@@ -166,6 +177,7 @@ export interface GameplayStateSnapshot {
   guidedGhost: GuidedGhostState | null;
   telemetry: SynchronizedMarketTelemetry;
   counterFlipTelemetry: CounterFlipTelemetry;
+  health: ConnectionHealthState;
   chartTicks: ChartTickPoint[];
   latestReceipt: ActionReceipt | null;
   settlement: SettlementProof | null;
@@ -388,6 +400,10 @@ export interface GameplayControllerConfig {
   curveIndex?: number;
   playerSideHint?: PositionSide;
   tickIntervalMs?: number;
+  fastSyncIntervalMs?: number;
+  deadlineCheckIntervalMs?: number;
+  rpcTimeoutMs?: number;
+  stallThresholdMs?: number;
   visualPythPollMs?: number;
   enableVisualPythStream?: boolean;
   onReceipt?: (receipt: ActionReceipt) => void;
@@ -409,6 +425,10 @@ export class GameplaySessionController {
   private readonly seatIdx: 0 | 1;
   private readonly isTurboOnchain: boolean;
   private readonly tickIntervalMs: number;
+  private readonly fastSyncIntervalMs: number;
+  private readonly deadlineCheckIntervalMs: number;
+  private readonly rpcTimeoutMs: number;
+  private readonly stallThresholdMs: number;
   private readonly visualPythPollMs: number;
   private readonly enableVisualPythStream: boolean;
   private readonly curveIndex: number;
@@ -417,12 +437,27 @@ export class GameplaySessionController {
 
   private listeners = new Set<(snapshot: GameplayStateSnapshot) => void>();
   private tickTimer: ReturnType<typeof setInterval> | null = null;
+  private fastSyncTimer: ReturnType<typeof setInterval> | null = null;
+  private deadlineTimer: ReturnType<typeof setInterval> | null = null;
   private visualTimer: ReturnType<typeof setInterval> | null = null;
+  private accountSubId: number | null = null;
   private tickBusy = false;
+  private fastSyncBusy = false;
   private actionBusy = false;
   private showdownFired = false;
+  private showdownInFlight: Promise<void> | null = null;
+  private lastShowdownAttemptMs = 0;
+  private settlementInFlight: Promise<GameplayStateSnapshot> | null = null;
+  private finalized = false;
   private autoSealFired = false;
   private stopped = false;
+
+  private healthAcc = {
+    lastSuccessfulSyncAtMs: Date.now(),
+    consecutivePollFailures: 0,
+    lastPollError: null as string | null,
+    stallReason: null as string | null,
+  };
 
   private stage: GameplayStage = "sealing";
   private table: TableState | null = null;
@@ -477,6 +512,10 @@ export class GameplaySessionController {
     this.seatIdx = config.seatIdx ?? 0;
     this.isTurboOnchain = config.mode !== "live";
     this.tickIntervalMs = config.tickIntervalMs ?? 1_250;
+    this.fastSyncIntervalMs = config.fastSyncIntervalMs ?? 450;
+    this.deadlineCheckIntervalMs = config.deadlineCheckIntervalMs ?? 500;
+    this.rpcTimeoutMs = config.rpcTimeoutMs ?? 6_500;
+    this.stallThresholdMs = config.stallThresholdMs ?? 5_000;
     this.visualPythPollMs = config.visualPythPollMs ?? 450;
     this.enableVisualPythStream = config.enableVisualPythStream ?? !this.isTurboOnchain;
     this.curveIndex = config.curveIndex ?? 0;
@@ -525,6 +564,11 @@ export class GameplaySessionController {
     await this.tickLoopStep();
   }
 
+  /** Executes a single independent deadline & stall monitor check (useful for deterministic testing). */
+  public async runDeadlineCheckOnce(): Promise<void> {
+    await this.deadlineMonitorStep();
+  }
+
   public async start(): Promise<GameplayStateSnapshot> {
     this.stopped = false;
     await this.syncAtomic("initial");
@@ -533,6 +577,40 @@ export class GameplaySessionController {
     this.tickTimer = setInterval(() => {
       void this.tickLoopStep();
     }, this.tickIntervalMs);
+
+    // Independent deadline & stall watchdog — NEVER blocked by `tickBusy` or failing polls!
+    if (this.deadlineTimer) clearInterval(this.deadlineTimer);
+    this.deadlineTimer = setInterval(() => {
+      void this.deadlineMonitorStep();
+    }, this.deadlineCheckIntervalMs);
+
+    // Fast read-only observer for rapid Counter-Flip Scan detection (~150-450ms vs 1250ms)
+    if (this.fastSyncIntervalMs > 0) {
+      if (this.fastSyncTimer) clearInterval(this.fastSyncTimer);
+      this.fastSyncTimer = setInterval(() => {
+        void this.fastSyncStep();
+      }, this.fastSyncIntervalMs);
+    }
+
+    // Optional push-based TEE Table account change subscription for sub-250ms Scan/action notice
+    if (
+      this.accountSubId === null &&
+      typeof this.client.teeConnection?.onAccountChange === "function"
+    ) {
+      try {
+        this.accountSubId = this.client.teeConnection.onAccountChange(
+          this.bundle.tablePda,
+          () => {
+            if (!this.stopped && !this.showdownFired) {
+              void this.fastSyncStep();
+            }
+          },
+          "confirmed"
+        );
+      } catch {
+        // Fallback to fastSyncTimer cleanly if WebSocket subscription is unavailable
+      }
+    }
 
     if (this.enableVisualPythStream && !this.isTurboOnchain) {
       if (this.visualTimer) clearInterval(this.visualTimer);
@@ -546,13 +624,33 @@ export class GameplaySessionController {
 
   public stop(): void {
     this.stopped = true;
+    this.stopActiveTimers();
+  }
+
+  private stopActiveTimers(): void {
     if (this.tickTimer) {
       clearInterval(this.tickTimer);
       this.tickTimer = null;
     }
+    if (this.fastSyncTimer) {
+      clearInterval(this.fastSyncTimer);
+      this.fastSyncTimer = null;
+    }
+    if (this.deadlineTimer) {
+      clearInterval(this.deadlineTimer);
+      this.deadlineTimer = null;
+    }
     if (this.visualTimer) {
       clearInterval(this.visualTimer);
       this.visualTimer = null;
+    }
+    if (
+      this.accountSubId !== null &&
+      typeof this.client.teeConnection?.removeAccountChangeListener === "function"
+    ) {
+      const subId = this.accountSubId;
+      this.accountSubId = null;
+      void this.client.teeConnection.removeAccountChangeListener(subId).catch(() => {});
     }
   }
 
@@ -721,24 +819,50 @@ export class GameplaySessionController {
   }
 
   public async reconcileSettlement(): Promise<GameplayStateSnapshot> {
-    this.settlementError = null;
-    this.emitSnapshot(Date.now());
-    try {
-      const { table, proof } = await this.client.reconcileSettlement(
-        this.bundle,
-        this.settlingStartedAtMs || Date.now()
-      );
-      this.table = table;
-      this.settlement = proof;
-      this.stage = "finished";
-      this.emitSnapshot(Date.now());
-      this.onEvent?.({ type: "settled", table, proof });
+    if (this.finalized && this.settlement) {
       return this.currentSnapshot;
-    } catch (err) {
-      this.settlementError = err instanceof Error ? err.message : String(err);
-      this.emitSnapshot(Date.now());
-      throw err;
     }
+    if (this.settlementInFlight) {
+      return this.settlementInFlight;
+    }
+    this.stop();
+    this.showdownFired = true;
+    this.stage = "settling";
+    this.settlementError = null;
+    this.healthAcc.stallReason = null;
+    this.settlingStartedAtMs = this.settlingStartedAtMs || Date.now();
+    this.emitSnapshot(Date.now());
+
+    const run = (async (): Promise<GameplayStateSnapshot> => {
+      try {
+        const { table, proof } = await this.client.reconcileSettlement(
+          this.bundle,
+          this.settlingStartedAtMs,
+          undefined,
+          { isTurboReplay: this.isTurboOnchain }
+        );
+        this.table = table;
+        this.settlement = proof;
+        this.stage = "finished";
+        this.finalized = true;
+        this.settlementError = null;
+        this.healthAcc.consecutivePollFailures = 0;
+        this.healthAcc.lastPollError = null;
+        this.healthAcc.stallReason = null;
+        this.emitSnapshot(Date.now());
+        this.onEvent?.({ type: "settled", table, proof });
+        return this.currentSnapshot;
+      } catch (err) {
+        this.settlementError = err instanceof Error ? err.message : String(err);
+        this.emitSnapshot(Date.now());
+        throw err;
+      } finally {
+        this.settlementInFlight = null;
+      }
+    })();
+
+    this.settlementInFlight = run;
+    return run;
   }
 
   private recordReceipt(receipt: ActionReceipt): void {
@@ -750,8 +874,16 @@ export class GameplaySessionController {
     atomic: AtomicHandState,
     source: "initial" | "poll" | "tick" | "action"
   ): GameplayStateSnapshot {
+    // Monotonic slot guard: a slower concurrent fastSync read can NEVER overwrite a newer slot!
+    if (this.lastSlot !== null && atomic.slot > 0 && atomic.slot < this.lastSlot) {
+      return this.currentSnapshot;
+    }
     this.telemetryAcc.atomicSnapshotsFetched++;
     this.lastSlot = atomic.slot;
+    this.healthAcc.lastSuccessfulSyncAtMs = atomic.fetchedAtMs;
+    this.healthAcc.consecutivePollFailures = 0;
+    this.healthAcc.lastPollError = null;
+    this.healthAcc.stallReason = null;
 
     if (atomic.table) {
       if (this.lastPot > 0 && atomic.table.pot > this.lastPot) {
@@ -871,16 +1003,218 @@ export class GameplaySessionController {
         this.table &&
           (this.seatIdx === 0 ? this.table.aScannedBAtMs > 0 : this.table.bScannedAAtMs > 0)
       );
-    const atomic = await this.client.fetchAtomicHandState(this.bundle, this.seatIdx, {
-      includeRivalScan,
-    });
+    const atomic = await withTimeout(
+      this.client.fetchAtomicHandState(this.bundle, this.seatIdx, {
+        includeRivalScan,
+      }),
+      this.rpcTimeoutMs,
+      `fetchAtomicHandState(${source})`
+    );
+    if (!atomic.table) {
+      await this.handleMissingTeeTable();
+      return this.currentSnapshot;
+    }
     return this.applyAtomicState(atomic, source);
   }
 
+  /**
+   * When TEE returns `table === null` during an active/expired hand (e.g. rival already
+   * folded/showdowned and undelegated back to L1, or TEE account temporarily unavailable),
+   * check L1 immediately rather than silently stalling!
+   */
+  private async handleMissingTeeTable(): Promise<void> {
+    if (this.showdownFired || this.finalized) return;
+    if (typeof this.client.fetchTable === "function") {
+      const l1Table = await withTimeout(
+        this.client.fetchTable(this.bundle.tablePda, "L1"),
+        this.rpcTimeoutMs,
+        "fetchTable(L1)"
+      ).catch(() => null);
+      if (l1Table && (l1Table.settled || l1Table.phase === "settling" || l1Table.phase === "settled")) {
+        this.table = l1Table;
+        this.showdownFired = true;
+        void this.finalizeSettlement(Date.now());
+        return;
+      }
+    }
+    this.recordPollFailure("Table account unavailable on TEE enclave");
+  }
+
+  private recordPollFailure(reason: string): void {
+    this.healthAcc.consecutivePollFailures++;
+    this.healthAcc.lastPollError = reason;
+    const now = Date.now();
+    const expired =
+      this.stage === "live" &&
+      Boolean(this.table && this.table.phaseEndsAtMs > 0 && now >= this.table.phaseEndsAtMs);
+    if (expired || this.healthAcc.consecutivePollFailures >= 3) {
+      this.healthAcc.stallReason = reason;
+    }
+    this.emitSnapshot(now);
+  }
+
+  /**
+   * Non-blocking fast atomic read observer for sub-second Counter-Flip Scan detection
+   * and immediate rival Raise/Fold reaction during live play.
+   */
+  private async fastSyncStep(): Promise<void> {
+    if (
+      this.stopped ||
+      this.fastSyncBusy ||
+      this.showdownFired ||
+      this.finalized ||
+      this.stage !== "live"
+    ) {
+      return;
+    }
+    this.fastSyncBusy = true;
+    try {
+      const snap = await this.syncAtomic("poll");
+      const curTable = snap.table;
+      if (curTable && (curTable.phase === "settling" || curTable.phase === "settled")) {
+        if (!this.showdownFired) {
+          this.showdownFired = true;
+          void this.finalizeSettlement(Date.now());
+        }
+      }
+    } catch {
+      // Fast observer defers error accounting to primary tickLoopStep & deadlineMonitorStep
+    } finally {
+      this.fastSyncBusy = false;
+    }
+  }
+
+  /**
+   * Independent deadline & prolonged-stall watchdog.
+   * Runs completely decoupled from `tickBusy` and ordinary polling so a hung tick or
+   * transient RPC outage can NEVER strand a player on an expired `00:00.0` hand!
+   */
+  private async deadlineMonitorStep(): Promise<void> {
+    if (this.stopped || this.finalized) return;
+    const now = Date.now();
+    const curTable = this.table;
+    if (!curTable) return;
+
+    if (curTable.phase === "settling" || curTable.phase === "settled") {
+      if (!this.showdownFired) {
+        this.showdownFired = true;
+        void this.finalizeSettlement(now);
+      }
+      return;
+    }
+
+    const isActivePhase = curTable.phase === "street1" || curTable.phase === "street2";
+    const isExpired = isActivePhase && curTable.phaseEndsAtMs > 0 && now >= curTable.phaseEndsAtMs + 250;
+
+    if (isExpired && !this.showdownFired) {
+      // Throttle automatic showdown retries to once every 2s during outages so connectivity recovery settles cleanly
+      if (now - this.lastShowdownAttemptMs >= 2_000) {
+        await this.triggerExpiredShowdown();
+      }
+      // If still not transitioning after 5s past expiry, surface explicit stall recovery state!
+      if (!this.showdownFired && now - curTable.phaseEndsAtMs >= this.stallThresholdMs) {
+        this.healthAcc.stallReason =
+          this.healthAcc.lastPollError ?? "Hand expired while TEE connection was interrupted.";
+        this.emitSnapshot(now);
+      }
+      return;
+    }
+
+    // Emit stall status if active hand has not had a confirmed sync for >= stallThresholdMs
+    if (
+      isActivePhase &&
+      now - this.healthAcc.lastSuccessfulSyncAtMs >= this.stallThresholdMs &&
+      !this.healthAcc.stallReason
+    ) {
+      this.healthAcc.stallReason =
+        this.healthAcc.lastPollError ?? "Delayed TEE updates — reconnecting...";
+      this.emitSnapshot(now);
+    }
+  }
+
+  /**
+   * Single-flight expired-hand finalization: executes `showdown` on TEE, checks both TEE
+   * and L1 on error, and guarantees duplicate-free transition into L1 settlement.
+   */
+  private async triggerExpiredShowdown(): Promise<void> {
+    if (this.showdownFired || this.finalized || this.showdownInFlight) return;
+    this.lastShowdownAttemptMs = Date.now();
+    this.showdownFired = true;
+
+    const run = (async () => {
+      const tStart = Date.now();
+      try {
+        const r = await withTimeout(
+          this.client.showdown(this.bundle, this.isTurboOnchain),
+          this.rpcTimeoutMs + 3_500,
+          "showdown"
+        );
+        this.recordReceipt(r);
+        void this.finalizeSettlement(tStart);
+        return;
+      } catch (err) {
+        const errMsg = err instanceof Error ? err.message : String(err);
+        // Probe BOTH TEE and L1 before releasing the showdown latch!
+        const teeCheck =
+          typeof this.client.fetchTable === "function"
+            ? await withTimeout(
+                this.client.fetchTable(this.bundle.tablePda, "TEE"),
+                this.rpcTimeoutMs,
+                "post-showdown-check(TEE)"
+              ).catch(() => undefined)
+            : undefined;
+
+        if (teeCheck && (teeCheck.phase === "settling" || teeCheck.phase === "settled")) {
+          this.table = teeCheck;
+          void this.finalizeSettlement(tStart);
+          return;
+        }
+
+        const l1Check =
+          typeof this.client.fetchTable === "function"
+            ? await withTimeout(
+                this.client.fetchTable(this.bundle.tablePda, "L1"),
+                this.rpcTimeoutMs,
+                "post-showdown-check(L1)"
+              ).catch(() => null)
+            : null;
+
+        if (l1Check && (l1Check.settled || l1Check.phase === "settling" || l1Check.phase === "settled")) {
+          this.table = l1Check;
+          void this.finalizeSettlement(tStart);
+          return;
+        }
+
+        // Neither TEE nor L1 confirmed settlement yet: release latch so watchdog retries on reconnect
+        // AND expose explicit user recovery controls after prolonged stall!
+        this.showdownFired = false;
+        this.recordPollFailure(`Showdown retry pending: ${errMsg}`);
+      } finally {
+        this.showdownInFlight = null;
+      }
+    })();
+
+    this.showdownInFlight = run;
+    await run;
+  }
+
   private async tickLoopStep(): Promise<void> {
-    if (this.stopped || this.tickBusy || this.showdownFired) return;
+    if (this.stopped || this.tickBusy || this.showdownFired || this.finalized) return;
     this.tickBusy = true;
     try {
+      // Check deadline BEFORE waiting on polling so an expired hand never blocks behind a slow poll!
+      const knownTable = this.table;
+      const nowPre = Date.now();
+      if (
+        knownTable &&
+        (knownTable.phase === "street1" || knownTable.phase === "street2") &&
+        knownTable.phaseEndsAtMs > 0 &&
+        nowPre >= knownTable.phaseEndsAtMs + 250
+      ) {
+        await this.triggerExpiredShowdown();
+        return;
+      }
+
       const snap = await this.syncAtomic("poll");
       const curTable = snap.table;
       if (!curTable) return;
@@ -918,15 +1252,19 @@ export class GameplaySessionController {
       // Standard auto-seal timeout crank once 5s Sealing window expires
       if (curTable.phase === "sealing" && curTable.phaseEndsAtMs > 0 && now >= curTable.phaseEndsAtMs + 250) {
         try {
-          const r = await this.client.tickMarket(
-            this.bundle,
-            this.isTurboOnchain,
-            this.isTurboOnchain ? this.baseAnchorE8 : undefined
+          const r = await withTimeout(
+            this.client.tickMarket(
+              this.bundle,
+              this.isTurboOnchain,
+              this.isTurboOnchain ? this.baseAnchorE8 : undefined
+            ),
+            this.rpcTimeoutMs + 3_500,
+            "tickMarket(auto-seal)"
           );
           this.recordReceipt(r);
           await this.syncAtomic("tick");
-        } catch {
-          // ignore auto-seal race
+        } catch (err) {
+          this.recordPollFailure(err instanceof Error ? err.message : String(err));
         }
         return;
       }
@@ -958,12 +1296,16 @@ export class GameplaySessionController {
         try {
           const includeRivalScan =
             this.seatIdx === 0 ? curTable.aScannedBAtMs > 0 : curTable.bScannedAAtMs > 0;
-          const { receipt, snapshot } = await this.client.tickMarketAndSync(
-            this.bundle,
-            this.seatIdx,
-            this.isTurboOnchain,
-            nextTurboE8,
-            { includeRivalScan }
+          const { receipt, snapshot } = await withTimeout(
+            this.client.tickMarketAndSync(
+              this.bundle,
+              this.seatIdx,
+              this.isTurboOnchain,
+              nextTurboE8,
+              { includeRivalScan }
+            ),
+            this.rpcTimeoutMs + 3_500,
+            "tickMarketAndSync"
           );
           this.recordReceipt(receipt);
 
@@ -996,35 +1338,32 @@ export class GameplaySessionController {
           // Expected clock boundary right at 00:00 — do NOT miscount as tick failure!
           if (!msg.includes("HandExpired") && !msg.includes("InvalidPhase")) {
             this.telemetryAcc.failed++;
-            this.emitSnapshot(Date.now());
+            this.recordPollFailure(msg);
           }
         }
         return;
       }
 
-      // Hand expired -> trigger deterministic Showdown!
+      // Hand expired -> trigger deterministic single-flight Showdown!
       if (
         (curTable.phase === "street1" || curTable.phase === "street2") &&
         now >= curTable.phaseEndsAtMs + 250 &&
         !this.showdownFired
       ) {
-        this.showdownFired = true;
-        const tStart = Date.now();
-        try {
-          const r = await this.client.showdown(this.bundle, this.isTurboOnchain);
-          this.recordReceipt(r);
-          void this.finalizeSettlement(tStart);
-        } catch {
-          const check = await this.client.fetchTable(this.bundle.tablePda, "TEE").catch(() => null);
-          if (!check || check.phase === "settling" || check.phase === "settled") {
-            void this.finalizeSettlement(tStart);
-          } else {
-            this.showdownFired = false;
-          }
-        }
+        await this.triggerExpiredShowdown();
       }
-    } catch {
-      // Transient ER race; next cycle reconciles cleanly
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      this.recordPollFailure(msg);
+      // Even when polling failed, immediately check if our known deadline already expired!
+      if (
+        this.table &&
+        (this.table.phase === "street1" || this.table.phase === "street2") &&
+        this.table.phaseEndsAtMs > 0 &&
+        Date.now() >= this.table.phaseEndsAtMs + 250
+      ) {
+        await this.triggerExpiredShowdown();
+      }
     } finally {
       this.tickBusy = false;
     }
@@ -1062,27 +1401,40 @@ export class GameplaySessionController {
   }
 
   private async finalizeSettlement(startedAtMs: number): Promise<void> {
+    if (this.finalized || this.settlementInFlight) return;
     this.stop();
     this.settlingStartedAtMs = startedAtMs;
     this.stage = "settling";
     this.settlementError = null;
     this.emitSnapshot(Date.now());
-    try {
-      const { table, proof } = await this.client.waitForL1Settlement(
-        this.bundle,
-        startedAtMs
-      );
-      this.table = table;
-      this.settlement = proof;
-      this.stage = "finished";
-      this.emitSnapshot(Date.now());
-      this.onEvent?.({ type: "settled", table, proof });
-    } catch (err) {
-      this.settlementError =
-        err instanceof Error ? err.message : "Settlement confirmation timed out.";
-      this.emitSnapshot(Date.now());
-      this.onEvent?.({ type: "error", message: this.settlementError });
-    }
+
+    const run = (async (): Promise<GameplayStateSnapshot> => {
+      try {
+        const { table, proof } = await this.client.waitForL1Settlement(
+          this.bundle,
+          startedAtMs
+        );
+        this.table = table;
+        this.settlement = proof;
+        this.stage = "finished";
+        this.finalized = true;
+        this.settlementError = null;
+        this.emitSnapshot(Date.now());
+        this.onEvent?.({ type: "settled", table, proof });
+        return this.currentSnapshot;
+      } catch (err) {
+        this.settlementError =
+          err instanceof Error ? err.message : "Settlement confirmation timed out.";
+        this.emitSnapshot(Date.now());
+        this.onEvent?.({ type: "error", message: this.settlementError });
+        return this.currentSnapshot;
+      } finally {
+        this.settlementInFlight = null;
+      }
+    })();
+
+    this.settlementInFlight = run;
+    await run;
   }
 
   private buildTelemetry(): SynchronizedMarketTelemetry {
@@ -1226,6 +1578,32 @@ export class GameplaySessionController {
           }
         : null;
 
+    const expiredWithoutSettlement =
+      this.stage === "live" &&
+      Boolean(this.table && this.table.phaseEndsAtMs > 0 && nowMs >= this.table.phaseEndsAtMs + 250);
+    const syncStale =
+      this.stage === "live" &&
+      nowMs - this.healthAcc.lastSuccessfulSyncAtMs >= this.stallThresholdMs;
+    const isStalled =
+      Boolean(this.healthAcc.stallReason) ||
+      syncStale ||
+      (expiredWithoutSettlement && nowMs - (this.table?.phaseEndsAtMs ?? nowMs) >= this.stallThresholdMs);
+    const recoveryAvailable =
+      Boolean(this.settlementError) ||
+      (expiredWithoutSettlement &&
+        (nowMs - (this.table?.phaseEndsAtMs ?? nowMs) >= this.stallThresholdMs ||
+          this.healthAcc.consecutivePollFailures >= 2));
+
+    const health: ConnectionHealthState = {
+      lastSuccessfulSyncAtMs: this.healthAcc.lastSuccessfulSyncAtMs,
+      consecutivePollFailures: this.healthAcc.consecutivePollFailures,
+      lastPollError: this.healthAcc.lastPollError,
+      isStalled,
+      expiredWithoutSettlement,
+      recoveryAvailable,
+      stallReason: this.healthAcc.stallReason,
+    };
+
     return {
       mode: this.mode,
       stage: this.stage,
@@ -1245,6 +1623,7 @@ export class GameplaySessionController {
       guidedGhost,
       telemetry: this.buildTelemetry(),
       counterFlipTelemetry: this.buildCounterFlipTelemetry(nowMs, position),
+      health,
       chartTicks: this.chartTicks,
       latestReceipt: this.latestReceipt,
       settlement: this.settlement,

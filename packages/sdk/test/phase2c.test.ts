@@ -683,3 +683,412 @@ describe("Phase 2C — Shareable PvP Table Codes & Reconnect Storage", () => {
     expect(restored?.burnerSecretKey.length).toBe(64);
   });
 });
+
+describe("Phase 2C Stabilization — Stall Recovery, Bounded Polling, Duplicate Prevention & Fast Scan", () => {
+  const makeProof = (sig = "sig-l1-settle") => ({
+    settledVia: "magic_action" as const,
+    l1Signature: sig,
+    slot: 533650000,
+    blockTime: 1797412000,
+    durationMs: 1200,
+    balAAfter: 2_015_000_000,
+    balBAfter: 1_985_000_000,
+    vaultAfter: 0,
+  });
+
+  test("delayed/hung polling is bounded by rpcTimeoutMs and surfaces health stall state", async () => {
+    const bundle = buildTableBundle(201n, PublicKey.default, PublicKey.default, PublicKey.default);
+    let callCount = 0;
+    const tLive = mockTable({
+      phase: "street1",
+      handStartedAtMs: Date.now() - 5_000,
+      phaseEndsAtMs: Date.now() + 25_000,
+    });
+    const seat = mockSeat();
+
+    const mockClient = {
+      fetchAtomicHandState: async () => {
+        callCount++;
+        if (callCount === 1) {
+          return { slot: 10, fetchedAtMs: Date.now(), table: { ...tLive }, seat: { ...seat }, rivalScan: null };
+        }
+        // Simulate hung TEE socket that never resolves!
+        return new Promise<AtomicHandState>(() => {});
+      },
+    } as unknown as BlindCallClient;
+
+    const ctrl = new GameplaySessionController({
+      client: mockClient,
+      bundle,
+      mode: "live",
+      initialPythUsd: 100,
+      enableVisualPythStream: false,
+      rpcTimeoutMs: 60,
+      stallThresholdMs: 100,
+      tickIntervalMs: 60_000,
+      fastSyncIntervalMs: 0,
+      deadlineCheckIntervalMs: 60_000,
+    });
+
+    await ctrl.start();
+    const t0 = Date.now();
+    await ctrl.runTickOnce();
+    const elapsed = Date.now() - t0;
+    ctrl.stop();
+
+    expect(elapsed).toBeLessThan(400); // Bounded timeout fired instead of hanging!
+    const snap = ctrl.getSnapshot();
+    expect(snap.health.consecutivePollFailures).toBe(1);
+    expect(snap.health.lastPollError).toContain("RPC timeout");
+  });
+
+  test("unavailable TEE table account immediately checks L1 and settles if already undelegated", async () => {
+    const bundle = buildTableBundle(202n, PublicKey.default, PublicKey.default, PublicKey.default);
+    let reads = 0;
+    let l1WaitCalls = 0;
+    const tSettled = mockTable({ phase: "settled", settled: true, winnerSeat: 0, payoutA: 115 * CHIP_UNIT, payoutB: 85 * CHIP_UNIT });
+
+    const mockClient = {
+      fetchAtomicHandState: async () => {
+        reads++;
+        if (reads === 1) {
+          return {
+            slot: 20,
+            fetchedAtMs: Date.now(),
+            table: mockTable({ phase: "street1", phaseEndsAtMs: Date.now() + 15_000 }),
+            seat: mockSeat(),
+            rivalScan: null,
+          };
+        }
+        // TEE returns null because rival already folded and undelegated back to L1!
+        return { slot: 21, fetchedAtMs: Date.now(), table: null, seat: null, rivalScan: null };
+      },
+      fetchTable: async (_pda: unknown, layer: "L1" | "TEE") => (layer === "L1" ? tSettled : null),
+      waitForL1Settlement: async () => {
+        l1WaitCalls++;
+        return { table: tSettled, proof: makeProof("sig-l1-undelegated") };
+      },
+    } as unknown as BlindCallClient;
+
+    const ctrl = new GameplaySessionController({
+      client: mockClient,
+      bundle,
+      mode: "live",
+      initialPythUsd: 100,
+      enableVisualPythStream: false,
+      tickIntervalMs: 60_000,
+      fastSyncIntervalMs: 0,
+      deadlineCheckIntervalMs: 60_000,
+    });
+
+    await ctrl.start();
+    await ctrl.runTickOnce();
+    await new Promise((r) => setTimeout(r, 25));
+    ctrl.stop();
+
+    expect(l1WaitCalls).toBe(1);
+    expect(ctrl.getSnapshot().stage).toBe("finished");
+    expect(ctrl.getSnapshot().settlement?.l1Signature).toBe("sig-l1-undelegated");
+  });
+
+  test("expiration during a stalled tick/poll triggers independent deadline showdown without waiting for tickBusy", async () => {
+    const bundle = buildTableBundle(203n, PublicKey.default, PublicKey.default, PublicKey.default);
+    let showdownCalls = 0;
+    let tickCalls = 0;
+    const now = Date.now();
+    const tExpiring = mockTable({
+      phase: "street1",
+      handStartedAtMs: now - 30_500,
+      phaseEndsAtMs: now - 400, // Already expired!
+    });
+    const tSettled = mockTable({ phase: "settled", settled: true, winnerSeat: 0 });
+
+    const mockClient = {
+      fetchAtomicHandState: async () => ({
+        slot: 30,
+        fetchedAtMs: Date.now(),
+        table: { ...tExpiring },
+        seat: mockSeat(),
+        rivalScan: null,
+      }),
+      tickMarketAndSync: async () => {
+        tickCalls++;
+        // Never resolves -> simulates stalled network tick holding tickBusy!
+        return new Promise<never>(() => {});
+      },
+      showdown: async () => {
+        showdownCalls++;
+        return { step: "showdown", layer: "TEE", signature: "sig-showdown", latencyMs: 40, timestamp: Date.now() } as ActionReceipt;
+      },
+      waitForL1Settlement: async () => ({ table: tSettled, proof: makeProof("sig-l1-deadline") }),
+    } as unknown as BlindCallClient;
+
+    const ctrl = new GameplaySessionController({
+      client: mockClient,
+      bundle,
+      mode: "live",
+      initialPythUsd: 100,
+      enableVisualPythStream: false,
+      rpcTimeoutMs: 5_000,
+      tickIntervalMs: 60_000,
+      fastSyncIntervalMs: 0,
+      deadlineCheckIntervalMs: 60_000,
+    });
+
+    await ctrl.start();
+    ctrl.stop();
+    // Simulate tickBusy held by an in-flight stalled tick
+    (ctrl as unknown as { tickBusy: boolean }).tickBusy = true;
+    (ctrl as unknown as { stopped: boolean }).stopped = false;
+
+    // Independent deadline monitor fires showdown & settles even while tickBusy === true!
+    await ctrl.runDeadlineCheckOnce();
+    await new Promise((r) => setTimeout(r, 25));
+
+    expect(tickCalls).toBe(0);
+    expect(showdownCalls).toBe(1);
+    expect(ctrl.getSnapshot().stage).toBe("finished");
+    expect(ctrl.getSnapshot().settlement?.l1Signature).toBe("sig-l1-deadline");
+    ctrl.stop();
+  });
+
+  test("repeated transient RPC failures surface recovery controls and settle cleanly once connectivity returns", async () => {
+    const bundle = buildTableBundle(204n, PublicKey.default, PublicKey.default, PublicKey.default);
+    let outage = true;
+    let showdownAttempts = 0;
+    const now = Date.now();
+    const tExpired = mockTable({
+      phase: "street1",
+      handStartedAtMs: now - 36_000,
+      phaseEndsAtMs: now - 6_000, // Expired 6s ago (past stallThresholdMs)
+    });
+    const tSettled = mockTable({ phase: "settled", settled: true, winnerSeat: 0 });
+
+    let firstReadDone = false;
+    const mockClient = {
+      fetchAtomicHandState: async () => {
+        if (!firstReadDone) {
+          firstReadDone = true;
+          return { slot: 40, fetchedAtMs: now, table: { ...tExpired }, seat: mockSeat(), rivalScan: null };
+        }
+        if (outage) throw new Error("502 Bad Gateway from devnet-tee");
+        return { slot: 41, fetchedAtMs: Date.now(), table: { ...tExpired }, seat: mockSeat(), rivalScan: null };
+      },
+      fetchTable: async () => {
+        if (outage) throw new Error("Network offline");
+        return tSettled;
+      },
+      showdown: async () => {
+        showdownAttempts++;
+        if (outage) throw new Error("502 Bad Gateway during showdown");
+        return { step: "showdown", layer: "TEE", signature: "sig-recovered-showdown", latencyMs: 35, timestamp: Date.now() } as ActionReceipt;
+      },
+      waitForL1Settlement: async () => ({ table: tSettled, proof: makeProof("sig-l1-recovered") }),
+      reconcileSettlement: async () => ({ table: tSettled, proof: makeProof("sig-l1-reconciled") }),
+    } as unknown as BlindCallClient;
+
+    const ctrl = new GameplaySessionController({
+      client: mockClient,
+      bundle,
+      mode: "live",
+      initialPythUsd: 100,
+      enableVisualPythStream: false,
+      stallThresholdMs: 2_000,
+      tickIntervalMs: 60_000,
+      fastSyncIntervalMs: 0,
+      deadlineCheckIntervalMs: 60_000,
+    });
+
+    await ctrl.start();
+    ctrl.stop();
+    (ctrl as unknown as { stopped: boolean }).stopped = false;
+
+    // During outage: deadline check fails cleanly, exposes recoveryAvailable & stallReason!
+    await ctrl.runDeadlineCheckOnce();
+    const stalledSnap = ctrl.getSnapshot();
+    expect(showdownAttempts).toBe(1);
+    expect(stalledSnap.stage).toBe("live");
+    expect(stalledSnap.health.expiredWithoutSettlement).toBe(true);
+    expect(stalledSnap.health.isStalled).toBe(true);
+    expect(stalledSnap.health.recoveryAvailable).toBe(true);
+    expect(stalledSnap.health.consecutivePollFailures).toBeGreaterThanOrEqual(1);
+
+    // Connectivity returns -> user clicks RECOVER / SETTLE (or automatic retry fires!)
+    outage = false;
+    await ctrl.reconcileSettlement();
+    expect(ctrl.getSnapshot().stage).toBe("finished");
+    expect(ctrl.getSnapshot().settlement?.l1Signature).toBe("sig-l1-reconciled");
+    ctrl.stop();
+  });
+
+  test("prevents duplicate finalization and guarantees exactly-once payout settlement", async () => {
+    const bundle = buildTableBundle(205n, PublicKey.default, PublicKey.default, PublicKey.default);
+    let reconcileCalls = 0;
+    let settledEventCount = 0;
+    const tSettled = mockTable({ phase: "settled", settled: true, winnerSeat: 0 });
+
+    const mockClient = {
+      fetchAtomicHandState: async () => ({
+        slot: 50,
+        fetchedAtMs: Date.now(),
+        table: mockTable({ phase: "street1", phaseEndsAtMs: Date.now() - 1_000 }),
+        seat: mockSeat(),
+        rivalScan: null,
+      }),
+      reconcileSettlement: async () => {
+        reconcileCalls++;
+        await new Promise((r) => setTimeout(r, 40));
+        return { table: tSettled, proof: makeProof("sig-exactly-once") };
+      },
+    } as unknown as BlindCallClient;
+
+    const ctrl = new GameplaySessionController({
+      client: mockClient,
+      bundle,
+      mode: "live",
+      initialPythUsd: 100,
+      enableVisualPythStream: false,
+      tickIntervalMs: 60_000,
+      fastSyncIntervalMs: 0,
+      deadlineCheckIntervalMs: 60_000,
+      onEvent: (ev) => {
+        if (ev.type === "settled") settledEventCount++;
+      },
+    });
+
+    await ctrl.start();
+    ctrl.stop();
+
+    // Fire 3 concurrent reconcileSettlement calls (simulating rapid multi-click + timer race)
+    const [s1, s2, s3] = await Promise.all([
+      ctrl.reconcileSettlement(),
+      ctrl.reconcileSettlement(),
+      ctrl.reconcileSettlement(),
+    ]);
+    // Plus a 4th call AFTER completion must be a no-op returning the cached settled snapshot!
+    const s4 = await ctrl.reconcileSettlement();
+
+    expect(reconcileCalls).toBe(1);
+    expect(settledEventCount).toBe(1);
+    expect(s1.stage).toBe("finished");
+    expect(s2.settlement?.l1Signature).toBe("sig-exactly-once");
+    expect(s3.settlement?.l1Signature).toBe("sig-exactly-once");
+    expect(s4.settlement?.l1Signature).toBe("sig-exactly-once");
+  });
+
+  test("fast read-only observer detects opponent Scan well before primary 1250ms tick interval and rejects stale slots", async () => {
+    const bundle = buildTableBundle(206n, PublicKey.default, PublicKey.default, PublicKey.default);
+    const events: GameplayDomainEvent[] = [];
+    const now = Date.now();
+    let scanTime = 0;
+    let readIdx = 0;
+
+    const mockClient = {
+      fetchAtomicHandState: async (): Promise<AtomicHandState> => {
+        readIdx++;
+        // Simulate an older out-of-order slot on read #4 (must be ignored!)
+        if (readIdx === 4) {
+          return {
+            slot: 99,
+            fetchedAtMs: Date.now(),
+            table: mockTable({ phase: "street1", phaseEndsAtMs: now + 25_000, bScannedAAtMs: 0 }),
+            seat: mockSeat(),
+            rivalScan: null,
+          };
+        }
+        return {
+          slot: 100 + readIdx,
+          fetchedAtMs: Date.now(),
+          table: mockTable({
+            phase: "street1",
+            phaseEndsAtMs: now + 25_000,
+            bScannedAAtMs: scanTime,
+          }),
+          seat: mockSeat(),
+          rivalScan: null,
+        };
+      },
+    } as unknown as BlindCallClient;
+
+    const ctrl = new GameplaySessionController({
+      client: mockClient,
+      bundle,
+      mode: "live",
+      initialPythUsd: 100,
+      enableVisualPythStream: false,
+      tickIntervalMs: 10_000, // Primary tick intentionally slow (10s)
+      fastSyncIntervalMs: 40, // Fast observer runs every 40ms
+      deadlineCheckIntervalMs: 10_000,
+      onEvent: (ev) => events.push(ev),
+    });
+
+    await ctrl.start();
+    // Opponent executes Scan right after start()
+    scanTime = Date.now();
+    await new Promise((r) => setTimeout(r, 140));
+    ctrl.stop();
+
+    const scanEv = events.find((e) => e.type === "counter_scanned");
+    expect(scanEv).toBeDefined();
+    if (scanEv && scanEv.type === "counter_scanned") {
+      expect(scanEv.detectionLatencyMs).toBeLessThan(150);
+    }
+    expect(ctrl.getSnapshot().telemetry.lastSyncSlot).toBeGreaterThanOrEqual(102);
+  });
+
+  test("post-Flip dual-seat atomic mark stays strictly synchronized with 0-bps parity for both seats", () => {
+    // Reproduces Mobile Hand 6: Seat B flipped at $100.08 -> table.lastPriceE8 updated to $100.08
+    // With atomic dual-seat marking in flip_sides.rs, Seat A is simultaneously marked at $100.08!
+    const tAfterBFlip = mockTable({
+      startPriceE8: 100_00000000,
+      lastPriceE8: 100_08000000,
+      lastTickAtMs: 1_005_000,
+    });
+    const seatAMarkedAtFlip = mockSeat({
+      seatIdx: 0,
+      side: SIDE_LONG,
+      leverage: 250,
+      entryPriceE8: 100_00000000,
+      liqPriceE8: computeLiqPriceE8(100_00000000, SIDE_LONG, 250, 0),
+      markedPnlBps: 2_000, // Exact +20.00% at $100.08
+    });
+    const seatBAfterFlip = mockSeat({
+      seatIdx: 1,
+      side: SIDE_LONG, // flipped SHORT -> LONG
+      leverage: 50,
+      entryPriceE8: 100_08000000,
+      liqPriceE8: computeLiqPriceE8(100_08000000, SIDE_LONG, 50, -400),
+      realizedPnlBps: -400,
+      markedPnlBps: -400,
+      flipUsed: true,
+    });
+
+    expect(verifyPositionSync(tAfterBFlip, seatAMarkedAtFlip).isSynchronized).toBe(true);
+    expect(verifyPositionSync(tAfterBFlip, seatBAfterFlip).isSynchronized).toBe(true);
+
+    // Now Seat A also flips at $100.12 -> BOTH Seat A and Seat B remain 0-bps synchronized!
+    const tAfterAFlip = mockTable({
+      startPriceE8: 100_00000000,
+      lastPriceE8: 100_12000000,
+      lastTickAtMs: 1_010_000,
+    });
+    const seatAAfterFlip = mockSeat({
+      seatIdx: 0,
+      side: SIDE_SHORT,
+      leverage: 250,
+      entryPriceE8: 100_12000000,
+      liqPriceE8: computeLiqPriceE8(100_12000000, SIDE_SHORT, 250, 3_000),
+      realizedPnlBps: 3_000,
+      markedPnlBps: 3_000,
+      flipUsed: true,
+    });
+    const bLegPnl = computeLegPnlBps(100_08000000, 100_12000000, SIDE_LONG, 50);
+    const seatBMarkedAtAFlip = mockSeat({
+      ...seatBAfterFlip,
+      markedPnlBps: -400 + bLegPnl,
+    });
+
+    expect(verifyPositionSync(tAfterAFlip, seatAAfterFlip).isSynchronized).toBe(true);
+    expect(verifyPositionSync(tAfterAFlip, seatBMarkedAtAFlip).isSynchronized).toBe(true);
+  });
+});

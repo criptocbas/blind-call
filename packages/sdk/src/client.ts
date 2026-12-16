@@ -371,6 +371,88 @@ function makeProgram(connection: Connection, signer: Keypair): Program {
   return new Program(idl as never, provider);
 }
 
+const RPC_READ_TIMEOUT_MS = 7_500;
+const TEE_TX_CONFIRM_TIMEOUT_MS = 10_000;
+const L1_TX_CONFIRM_TIMEOUT_MS = 25_000;
+
+export async function withTimeout<T>(
+  promise: Promise<T>,
+  timeoutMs: number,
+  label: string
+): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  const timeoutPromise = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => {
+      reject(new Error(`RPC timeout (${timeoutMs}ms) during ${label}`));
+    }, timeoutMs);
+  });
+  try {
+    return await Promise.race([promise, timeoutPromise]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+async function confirmSignatureBounded(
+  conn: Connection,
+  signature: string,
+  blockhash: string,
+  lastValidBlockHeight: number,
+  timeoutMs: number,
+  isEr: boolean
+): Promise<{ err: unknown }> {
+  let settled = false;
+  const wsPromise = conn
+    .confirmTransaction({ signature, blockhash, lastValidBlockHeight }, "confirmed")
+    .then((res) => ({ err: res.value.err }))
+    .catch(() => new Promise<{ err: unknown }>(() => {}));
+
+  const httpPollPromise = (async (): Promise<{ err: unknown }> => {
+    const deadline = Date.now() + timeoutMs;
+    // Let native WS confirmation win first without adding redundant HTTP RPC calls (avoids Devnet 429s!)
+    const initialGraceMs = isEr ? 1_200 : 3_500;
+    const pollStepMs = isEr ? 750 : 1_800;
+    const sleepBounded = async (ms: number) => {
+      const end = Math.min(deadline, Date.now() + ms);
+      while (!settled && Date.now() < end) {
+        await new Promise((r) => setTimeout(r, Math.min(150, end - Date.now())));
+      }
+    };
+
+    await sleepBounded(initialGraceMs);
+    while (!settled && Date.now() < deadline) {
+      try {
+        const statuses = await conn.getSignatureStatuses([signature]);
+        const st = statuses?.value?.[0];
+        if (
+          st &&
+          (st.err ||
+            st.confirmationStatus === "confirmed" ||
+            st.confirmationStatus === "finalized")
+        ) {
+          return { err: st.err ?? null };
+        }
+      } catch {
+        // transient HTTP poll error — retry until deadline
+      }
+      await sleepBounded(pollStepMs);
+    }
+    if (settled) return { err: null };
+    throw new Error(`Transaction confirmation timeout (${timeoutMs}ms) for ${signature}`);
+  })();
+
+  try {
+    return await withTimeout(
+      Promise.race([wsPromise, httpPollPromise]),
+      timeoutMs + 250,
+      `confirmTransaction(${signature.slice(0, 8)})`
+    );
+  } finally {
+    settled = true;
+    void httpPollPromise.catch(() => {});
+  }
+}
+
 async function sendSignedTx(
   conn: Connection,
   ixs: TransactionInstruction[],
@@ -381,33 +463,50 @@ async function sendSignedTx(
 ): Promise<{ signature: string; latencyMs: number }> {
   const t0 = performance.now();
   const { blockhash, lastValidBlockHeight } =
-    prefetchedBlockhash ?? (await conn.getLatestBlockhash("confirmed"));
+    prefetchedBlockhash ??
+    (await withTimeout(
+      conn.getLatestBlockhash("confirmed"),
+      RPC_READ_TIMEOUT_MS,
+      "getLatestBlockhash"
+    ));
   const tx = new Transaction({
     feePayer: payer.publicKey,
     blockhash,
     lastValidBlockHeight,
   }).add(...ixs);
   tx.sign(...signers);
-  const signature = await conn.sendRawTransaction(tx.serialize(), {
-    skipPreflight,
-  });
-  const conf = await conn.confirmTransaction(
-    { signature, blockhash, lastValidBlockHeight },
-    "confirmed"
+  const signature = await withTimeout(
+    conn.sendRawTransaction(tx.serialize(), {
+      skipPreflight,
+    }),
+    RPC_READ_TIMEOUT_MS,
+    "sendRawTransaction"
   );
-  if (conf.value.err) {
+  const conf = await confirmSignatureBounded(
+    conn,
+    signature,
+    blockhash,
+    lastValidBlockHeight,
+    skipPreflight ? TEE_TX_CONFIRM_TIMEOUT_MS : L1_TX_CONFIRM_TIMEOUT_MS,
+    skipPreflight
+  );
+  if (conf.err) {
     let logs = "";
     try {
-      const info = await conn.getTransaction(signature, {
-        commitment: "confirmed",
-        maxSupportedTransactionVersion: 0,
-      });
+      const info = await withTimeout(
+        conn.getTransaction(signature, {
+          commitment: "confirmed",
+          maxSupportedTransactionVersion: 0,
+        }),
+        4_000,
+        "getTransaction(logs)"
+      );
       logs = info?.meta?.logMessages?.join(" | ") ?? "";
     } catch {
       // ignore log fetch failure
     }
     throw new Error(
-      `TX ${signature} failed: ${JSON.stringify(conf.value.err)} ${logs}`
+      `TX ${signature} failed: ${JSON.stringify(conf.err)} ${logs}`
     );
   }
   return { signature, latencyMs: Math.round(performance.now() - t0) };
@@ -447,9 +546,10 @@ export class BlindCallClient {
     priceUsd: number;
     publishTimeSec: number;
   }> {
-    const info = await this.teeConnection.getAccountInfo(
-      SOL_USD_PYTH_LAZER_FEED,
-      "confirmed"
+    const info = await withTimeout(
+      this.teeConnection.getAccountInfo(SOL_USD_PYTH_LAZER_FEED, "confirmed"),
+      RPC_READ_TIMEOUT_MS,
+      "readLivePythSolUsd"
     );
     if (!info) {
       throw new Error("Live Pyth Lazer SOL/USD feed unavailable on devnet-tee");
@@ -463,7 +563,11 @@ export class BlindCallClient {
       string,
       { fetchNullable: (k: PublicKey) => Promise<Record<string, unknown> | null> }
     >;
-    const raw = await ns.table.fetchNullable(tablePda);
+    const raw = await withTimeout(
+      ns.table.fetchNullable(tablePda),
+      RPC_READ_TIMEOUT_MS,
+      `fetchTable(${layer})`
+    );
     return raw ? parseTable(raw) : null;
   }
 
@@ -502,9 +606,10 @@ export class BlindCallClient {
       ? [bundle.tablePda, mySeatPda, oppScanPda]
       : [bundle.tablePda, mySeatPda];
 
-    const res = await this.teeConnection.getMultipleAccountsInfoAndContext(
-      keys,
-      "confirmed"
+    const res = await withTimeout(
+      this.teeConnection.getMultipleAccountsInfoAndContext(keys, "confirmed"),
+      RPC_READ_TIMEOUT_MS,
+      "fetchAtomicHandState"
     );
     const fetchedAtMs = Date.now();
     const [tableInfo, seatInfo, scanInfo] = res.value;
@@ -1061,6 +1166,7 @@ export class BlindCallClient {
         signer: this.burner.publicKey,
         table: bundle.tablePda,
         seatSecret: seatIdx === 0 ? bundle.seatAPda : bundle.seatBPda,
+        otherSeatSecret: seatIdx === 0 ? bundle.seatBPda : bundle.seatAPda,
         priceFeed: bundle.priceFeedPda,
         pythOracle: isTurboReplay ? OPT_NONE : SOL_USD_PYTH_LAZER_FEED,
       })
@@ -1220,17 +1326,23 @@ export class BlindCallClient {
   }
 
   /**
-   * User-triggered idempotent reconciliation: inspects L1 & TEE, runs `finalizeUndelegate`
-   * if still delegated in `Settling`, runs `claimPayout` if undelegated & unsettled,
-   * or returns the confirmed L1 receipt if already settled.
+   * User-triggered idempotent reconciliation: inspects L1 & TEE, executes `showdown` if the
+   * hand expired while still in `Street1`/`Street2`, runs `finalizeUndelegate` if still
+   * delegated in `Settling`, runs `claimPayout` if undelegated & unsettled, or returns
+   * the confirmed L1 receipt if already settled.
    */
   async reconcileSettlement(
     bundle: TableBundle,
     startedAtMs: number,
-    onStatus?: (msg: string) => void
+    onStatus?: (msg: string) => void,
+    options?: { isTurboReplay?: boolean }
   ): Promise<{ table: TableState; proof: SettlementProof }> {
     onStatus?.("Checking Solana L1 & TEE enclave state...");
-    const l1Info = await this.l1Connection.getAccountInfo(bundle.tablePda, "confirmed");
+    const l1Info = await withTimeout(
+      this.l1Connection.getAccountInfo(bundle.tablePda, "confirmed"),
+      RPC_READ_TIMEOUT_MS,
+      "reconcile.getAccountInfo(L1)"
+    );
     if (l1Info && l1Info.owner.equals(BLIND_CALL_PROGRAM_ID)) {
       const l1Table = await this.fetchTable(bundle.tablePda, "L1");
       if (l1Table?.settled) {
@@ -1279,9 +1391,23 @@ export class BlindCallClient {
     }
 
     const teeTable = await this.fetchTable(bundle.tablePda, "TEE").catch(() => null);
-    if (teeTable && teeTable.phase === "settling") {
-      onStatus?.("Triggering FinalizeUndelegate on Intel TDX enclave...");
-      await this.finalizeUndelegate(bundle).catch(() => {});
+    if (teeTable) {
+      if (
+        (teeTable.phase === "street1" || teeTable.phase === "street2") &&
+        teeTable.phaseEndsAtMs > 0 &&
+        Date.now() >= teeTable.phaseEndsAtMs
+      ) {
+        onStatus?.("Hand expired on TEE — submitting Showdown & undelegation...");
+        await this.showdown(
+          bundle,
+          options?.isTurboReplay ?? teeTable.isTurboReplay
+        ).catch(() => {});
+      }
+      const teeAfter = await this.fetchTable(bundle.tablePda, "TEE").catch(() => null);
+      if (teeAfter && teeAfter.phase === "settling") {
+        onStatus?.("Triggering FinalizeUndelegate on Intel TDX enclave...");
+        await this.finalizeUndelegate(bundle).catch(() => {});
+      }
     }
     return this.waitForL1Settlement(bundle, startedAtMs, { onStatus, maxPolls: 20 });
   }
