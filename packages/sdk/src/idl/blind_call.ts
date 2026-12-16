@@ -681,6 +681,15 @@ export type BlindCall = {
           "writable": true
         },
         {
+          "name": "otherSeatSecret",
+          "docs": [
+            "Non-flipping opponent seat: atomically marked at the same `current_price`",
+            "whenever `table.last_price_e8` advances, eliminating any single-slot",
+            "shared-table vs. private-seat mark discrepancy!"
+          ],
+          "writable": true
+        },
+        {
           "name": "priceFeed",
           "pda": {
             "seeds": [
@@ -727,7 +736,8 @@ export type BlindCall = {
       ],
       "accounts": [
         {
-          "name": "table"
+          "name": "table",
+          "writable": true
         },
         {
           "name": "seatSecret",
@@ -739,22 +749,26 @@ export type BlindCall = {
         },
         {
           "name": "seatPermission",
-          "writable": true
+          "writable": true,
+          "optional": true
         },
         {
           "name": "scanPermission",
-          "writable": true
+          "writable": true,
+          "optional": true
         },
         {
           "name": "ephemeralVault",
-          "writable": true
+          "writable": true,
+          "optional": true
         },
         {
-          "name": "magicProgram"
+          "name": "magicProgram",
+          "optional": true
         },
         {
           "name": "permissionProgram",
-          "address": "ACLseoPoyC3cBqoUtkbjZ4aDrkurZW86v19pXz2XQnp1"
+          "optional": true
         }
       ],
       "args": [
@@ -1988,6 +2002,9 @@ export type BlindCall = {
             "name": "waitingForPlayerB"
           },
           {
+            "name": "preparing"
+          },
+          {
             "name": "sealing"
           },
           {
@@ -2276,11 +2293,23 @@ export type BlindCall = {
             "type": "i64"
           },
           {
+            "name": "lastTickAtMs",
+            "type": "i64"
+          },
+          {
             "name": "isTurboReplay",
             "type": "bool"
           },
           {
             "name": "isBotTable",
+            "type": "bool"
+          },
+          {
+            "name": "permsReadyA",
+            "type": "bool"
+          },
+          {
+            "name": "permsReadyB",
             "type": "bool"
           },
           {

@@ -6,7 +6,8 @@
     "apps/*"
   ],
   "scripts": {
-    "build:program": "mkdir -p target/idl packages/sdk/src/idl && cargo-build-sbf --manifest-path programs/blind-call/Cargo.toml --sbf-out-dir target/deploy --tools-version v1.54 --arch v3 && anchor idl build -p blind-call -o target/idl/blind_call.json && cp target/idl/blind_call.json packages/sdk/src/idl/blind_call.json",
+    "build:idl": "mkdir -p target/idl target/types packages/sdk/src/idl && anchor idl build -p blind-call -o target/idl/blind_call.json -t target/types/blind_call.ts && cp target/idl/blind_call.json packages/sdk/src/idl/blind_call.json && cp target/types/blind_call.ts packages/sdk/src/idl/blind_call.ts",
+    "build:program": "cargo-build-sbf --manifest-path programs/blind-call/Cargo.toml --sbf-out-dir target/deploy --tools-version v1.54 --arch v3 && bun run build:idl",
     "test:math": "cargo test -p blind-call --lib",
     "test:litesvm": "cargo-build-sbf --manifest-path programs/blind-call/Cargo.toml --sbf-out-dir target/litesvm --tools-version v1.52 --arch v0 && cargo test -p blind-call-litesvm",
     "test:sdk": "bun test packages/sdk/test",
