@@ -1,3 +1,5 @@
+import { guidance } from "./components/Guide";
+import { Practice } from "./components/Practice";
 import { createHandFrames } from "./handFrames";
 import { Lobby } from "./components/Lobby";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -8,6 +10,7 @@ import {
   BotActivity,
   CHIP_UNIT,
   COUNTER_FLIP_WINDOW_MS,
+  RAISE_LOCK_REMAINING_MS,
   GameMode,
   Keypair,
   LEVERAGE_TIERS,
@@ -55,6 +58,11 @@ export function App() {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [gameMode, setGameMode] = useState<GameMode>("guided_ghost");
   const [muted, setMuted] = useState(false);
+  const [practice, setPractice] = useState(false);
+  const [learned, setLearned] = useState(false);
+  const [away, setAway] = useState(false);
+  const [panel, setPanel] = useState<"leave" | "help" | null>(null);
+  const dialog = useRef<HTMLDialogElement>(null);
   const [proofOpen, setProofOpen] = useState(false);
   const [handsCompleted, setHandsCompleted] = useState(0);
 
@@ -76,7 +84,10 @@ export function App() {
   const actionBusy = snapshot?.actionBusy;
   const guided = snapshot?.guidedGhost;
   const remainingMs = Math.max(0, (table?.phaseEndsAtMs ?? 0) - nowMs);
-  const delayed = stage === "live" && snapshot && table &&
+  const delayed =
+    stage === "live" &&
+    snapshot &&
+    table &&
     (nowMs - snapshot.timing.capturedAtMs > 5_000 ||
       nowMs - table.phaseEndsAtMs > 5_000 ||
       Boolean(snapshot.health?.isStalled));
@@ -146,6 +157,53 @@ export function App() {
 
   useEffect(() => stopLoops, [stopLoops]);
 
+  const active = stage !== "landing" && !(stage === "finished" && settlement);
+  const returnFocus = useRef(false);
+  useEffect(() => {
+    if (!practice && stage === "landing" && returnFocus.current) {
+      document
+        .querySelector<HTMLButtonElement>(
+          learned ? '[data-testid="play-hand-btn"]' : '[data-testid="learn"]',
+        )
+        ?.focus({ preventScroll: true });
+      returnFocus.current = false;
+    }
+  }, [practice, stage, learned]);
+  useEffect(() => {
+    if (!active) {
+      setAway(false);
+      setPanel(null);
+      return;
+    }
+    const warn = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = true;
+    };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [active]);
+  useEffect(() => {
+    if (panel) dialog.current?.showModal();
+  }, [panel]);
+  function lobby(learn = false) {
+    if (active) {
+      setPanel("leave");
+      return;
+    }
+    if (stage === "finished") {
+      stopLoops();
+      setSnapshot(null);
+      setPrivacyProof(null);
+      setReceipts([]);
+      setStage("landing");
+    }
+    returnFocus.current = !learn;
+    setProofOpen(false);
+    setErrorMsg(null);
+    setPractice(learn);
+    window.scrollTo(0, 0);
+  }
+
   const ensureSession = useCallback(async (): Promise<BootstrappedSession> => {
     if (sessionRef.current) return sessionRef.current;
 
@@ -209,7 +267,7 @@ export function App() {
   }, []);
 
   async function startHand(activeMode = gameMode) {
-    if (preparing.current) return;
+    if (preparing.current || active || practice) return;
     preparing.current = true;
     stopLoops();
     const hand = generation.current;
@@ -284,7 +342,10 @@ export function App() {
           if (next.position?.syncMismatchReason) {
             window.__BLIND_CALL_TELEMETRY__ = {
               ...next.telemetry,
-              lastMismatch: { slot: next.telemetry.lastSyncSlot, reason: next.position.syncMismatchReason },
+              lastMismatch: {
+                slot: next.telemetry.lastSyncSlot,
+                reason: next.position.syncMismatchReason,
+              },
             };
           }
           return;
@@ -358,7 +419,10 @@ export function App() {
       snap &&
         (snap.settlementError ||
           snap.health?.recoveryAvailable ||
-          (snap.stage === "live" && snap.table && snap.table.phaseEndsAtMs > 0 && Date.now() >= snap.table.phaseEndsAtMs))
+          (snap.stage === "live" &&
+            snap.table &&
+            snap.table.phaseEndsAtMs > 0 &&
+            Date.now() >= snap.table.phaseEndsAtMs)),
     );
     if (!engine || !canRecover || reconciling) return;
     setReconciling(true);
@@ -405,7 +469,7 @@ export function App() {
   const banner = useCounterTiming(
     snapshot?.counterFlipTelemetry,
     counterScanRemainingMs > 0,
-    !!caps?.canFlip && !proofOpen,
+    !!caps?.canFlip && !proofOpen && !panel && !away,
     deadline,
   );
   const finalSeconds = stage === "live" && remainingMs <= 5000 ? Math.ceil(remainingMs / 1000) : 0;
@@ -434,6 +498,16 @@ export function App() {
     facingRaiseChips = 0,
     recommendedRaiseChips = 0,
   } = caps ?? {};
+  const intro = gameMode === "guided_ghost";
+  const coach = guidance({
+    guided,
+    locked: caps?.raiseLockedByClock,
+    busy: actionBusy,
+    canRaise,
+    delayed,
+  });
+  const ready = intro && guided?.stage === "bluff_ready" && canRaise;
+  const bluffTime = Math.max(0, remainingMs - RAISE_LOCK_REMAINING_MS);
   const latestPriceUsd = snapshot?.market?.priceUsd ?? null;
   const ticks = useMemo(() => {
     const start = snapshot?.market?.startPriceUsd;
@@ -473,16 +547,20 @@ export function App() {
       {/* TOP BAR */}
       <header className="mast h-12 sm:h-14 shrink-0 px-3 sm:px-5 border-b border-rail/80 bg-chassis/85 backdrop-blur flex items-center justify-between gap-2">
         <div className="flex items-center gap-2 sm:gap-3 min-w-0">
-          <span className="font-display text-xl sm:text-2xl font-extrabold tracking-widest uppercase text-ink-primary shrink-0">
+          <button
+            className="brand"
+            aria-label={away ? "Resume hand" : "Blind Call lobby"}
+            onClick={() => (away ? setAway(false) : lobby())}
+          >
             <b>♠</b> BLIND CALL
-          </span>
+          </button>
           <span
             data-testid="active-mode-badge"
             className={`px-2 py-0.5 rounded text-[10px] sm:text-[11px] font-mono font-bold border truncate ${modeBadge.cls}`}
           >
-            {modeBadge.label}
+            {practice ? "PRACTICE" : modeBadge.label}
           </span>
-          {handsCompleted > 0 && (
+          {!practice && handsCompleted > 0 && (
             <span className="hidden md:inline text-xs font-mono text-ink-secondary">
               HANDS: {handsCompleted}
             </span>
@@ -490,23 +568,37 @@ export function App() {
         </div>
 
         <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
-          <div className="px-2 sm:px-3 py-1 rounded bg-obsidian border border-rail font-mono text-[11px] sm:text-xs tabular-nums-strict">
-            <span className="hidden sm:inline text-ink-secondary mr-1.5">WALLET</span>
-            <span className="text-pot font-bold">${walletChips}</span>
-            <span className="hidden sm:inline text-ink-muted ml-1">DEMO</span>
-          </div>
+          {!practice && (
+            <>
+              <div className="px-2 sm:px-3 py-1 rounded bg-obsidian border border-rail font-mono text-[11px] sm:text-xs tabular-nums-strict">
+                <span className="hidden sm:inline text-ink-secondary mr-1.5">WALLET</span>
+                <span className="text-pot font-bold">${walletChips}</span>
+                <span className="hidden sm:inline text-ink-muted ml-1">DEMO</span>
+              </div>
 
-          <button
-            type="button"
-            onClick={() => setProofOpen(true)}
-            data-testid="open-proof-drawer"
-            className="inline-flex items-center gap-1.5 px-2 sm:px-3 py-1 sm:py-1.5 rounded bg-tee-dim border border-tee/40 text-tee font-mono text-[10px] sm:text-xs hover:bg-tee/15 transition cursor-pointer"
-          >
-            <span className="h-2 w-2 rounded-full bg-tee animate-pulse shrink-0" />
-            <span>{attested ? "TDX" : "TEE"}</span>
-            {lastTeeLatency !== null && <span className="hidden sm:inline">· {lastTeeLatency}ms</span>}
-          </button>
+              <button
+                type="button"
+                onClick={() => setProofOpen(true)}
+                aria-label="Execution proof"
+                data-testid="open-proof-drawer"
+                className="inline-flex items-center gap-1.5 px-2 sm:px-3 py-1 sm:py-1.5 rounded bg-tee-dim border border-tee/40 text-tee font-mono text-[10px] sm:text-xs hover:bg-tee/15 transition cursor-pointer"
+              >
+                <span className="h-2 w-2 rounded-full bg-tee animate-pulse shrink-0" />
+                <span>{attested ? "TDX" : "TEE"}</span>
+                {lastTeeLatency !== null && (
+                  <span className="hidden sm:inline">· {lastTeeLatency}ms</span>
+                )}
+              </button>
 
+              <button
+                className="how"
+                aria-label="How to play"
+                onClick={() => (active ? setPanel("help") : lobby(true))}
+              >
+                How to play
+              </button>
+            </>
+          )}
           <button
             type="button"
             aria-label="Game sound"
@@ -522,6 +614,42 @@ export function App() {
           </button>
         </div>
       </header>
+
+      {active && panel && (
+        <dialog
+          className="leave"
+          ref={dialog}
+          onCancel={() => setPanel(null)}
+          aria-labelledby="dialog-title"
+        >
+          <h2 id="dialog-title">{panel === "help" ? "How to play" : "Leave the table?"}</h2>
+          {panel === "help" && (
+            <p>
+              {gameMode === "guided_ghost"
+                ? "Seal LONG 1000×. Wait for the rebound, then press Bluff before the last five seconds."
+                : "LONG gains when price rises. SHORT gains when it falls. A raise asks your rival to match it or fold. At showdown the higher score wins. Scan buys direction only. Flip reverses your position."}
+            </p>
+          )}
+          <p>
+            Hands don’t pause. Your table stays open here. Keep this tab open until settlement. Leaving a
+            raise unanswered can cost you the pot.
+          </p>
+          <button className="deal" onClick={() => setPanel(null)}>
+            Stay at table
+          </button>
+          {panel === "leave" && (
+            <button
+              onClick={() => {
+                setAway(true);
+                setPanel(null);
+                setProofOpen(false);
+              }}
+            >
+              Lobby · Keep hand running
+            </button>
+          )}
+        </dialog>
+      )}
 
       {/* ERROR BANNER */}
       {errorMsg && (
@@ -540,8 +668,39 @@ export function App() {
         </div>
       )}
 
-      {stage === "landing" ? (
-        <Lobby mode={gameMode} select={setGameMode} play={() => void startHand()} />
+      {practice ? (
+        <Practice
+          exit={() => lobby()}
+          guided={() => {
+            setLearned(true);
+            setGameMode("guided_ghost");
+            lobby();
+          }}
+        />
+      ) : away && active ? (
+        <main className="resume">
+          <img src="/vex.webp" alt="" />
+          <h1>Table still open</h1>
+          <p>
+            {settlementError
+              ? "Settlement needs attention. Return to retry."
+              : stage === "live" || stage === "sealing"
+                ? `Clock running · ${Math.ceil(remainingMs / 1000)}s left`
+                : statusText}
+          </p>
+          <button className="deal" onClick={() => setAway(false)}>
+            Resume hand →
+          </button>
+          <p>Finish this hand before starting another.</p>
+        </main>
+      ) : stage === "landing" ? (
+        <Lobby
+          learned={learned}
+          learn={() => lobby(true)}
+          mode={gameMode}
+          select={setGameMode}
+          play={() => void startHand()}
+        />
       ) : (
         <main
           className={`arena flex-1 relative flex flex-col justify-between p-2.5 sm:p-4 max-w-5xl w-full mx-auto min-h-0 gap-2 sm:gap-3 ${
@@ -552,6 +711,8 @@ export function App() {
             className="table-play"
             data-stage={stage}
             data-guided={guided?.stage}
+            data-intro={intro}
+            data-ready={!!ready}
             data-final={finalSeconds > 0}
             inert={stage !== "live" && stage !== "sealing"}
           >
@@ -629,14 +790,17 @@ export function App() {
                 <strong>VEX-09 SCANNED YOU</strong>
                 <span>Flip to make their read stale</span>
                 <b>{(counterScanRemainingMs / 1000).toFixed(1)}s</b>
-                <i style={{ transform: "scaleX(" + counterScanRemainingMs / COUNTER_FLIP_WINDOW_MS + ")" }} />
+                <i
+                  style={{ transform: "scaleX(" + counterScanRemainingMs / COUNTER_FLIP_WINDOW_MS + ")" }}
+                />
               </div>
             ) : null}
             {delayed ? (
               <div role="status" className="intel" data-testid="sync-delayed">
                 <b>{remainingMs === 0 ? "HAND EXPIRED — SETTLEMENT DELAYED" : "TABLE UPDATE DELAYED"}</b>
                 <span>
-                  {snapshot?.health?.stallReason ?? "Showing the last confirmed hand. Keep this tab open."}
+                  {snapshot?.health?.stallReason ??
+                    "Showing the last confirmed hand. Keep this tab open."}
                 </span>
                 {(remainingMs === 0 || snapshot?.health?.recoveryAvailable) && (
                   <button
@@ -650,6 +814,17 @@ export function App() {
                   </button>
                 )}
               </div>
+            ) : intro && stage === "live" ? (
+              <div
+                className="handGuide"
+                data-testid={mySeat?.liquidated ? "ghost-banner" : "guided-instruction"}
+              >
+                {mySeat?.liquidated && <img alt="" src="/ghost.webp" />}
+                <div role="status">
+                  <strong>{coach[0]}</strong>
+                  <p>{coach[1]}</p>
+                </div>
+              </div>
             ) : stage === "live" && mySeat?.liquidated ? (
               <div className="bluff" role="status" data-testid="ghost-banner">
                 <img src="/ghost.webp" alt="" />
@@ -660,13 +835,11 @@ export function App() {
                       ? "Bluff committed. Waiting for VEX-09."
                       : facingRaise
                         ? "VEX-09 raised. Your liquidation is still hidden."
-                        : guided?.stage === "recovery"
-                          ? "VEX-09 can’t see it. Wait for green to bluff."
-                          : !canRaise
-                            ? "Your liquidation is hidden. Raising is unavailable."
-                            : recovered
-                              ? "Price recovered. You didn’t. VEX-09 can’t see it. Bluff now."
-                              : "VEX-09 can’t see it. Raise to bluff a fold."}
+                        : !canRaise
+                          ? "Your liquidation is hidden. Raising is unavailable."
+                          : recovered
+                            ? "Price recovered. You didn’t. VEX-09 can’t see it. Bluff now."
+                            : "VEX-09 can’t see it. Raise to bluff a fold."}
                   </p>
                 </div>
               </div>
@@ -681,16 +854,16 @@ export function App() {
                 {rivalScan?.scanned && (
                   <span>
                     Scan · {rivalScan.revealedSide === 1 ? "LONG" : "SHORT"}{" "}
-                    {Math.max(0, Math.floor((nowMs - rivalScan.scannedAtMs) / 1000))}s ago · Leverage hidden ·
-                    May be stale
+                    {Math.max(0, Math.floor((nowMs - rivalScan.scannedAtMs) / 1000))}s ago · Leverage
+                    hidden · May be stale
                   </span>
                 )}
               </div>
             ) : gameMode === "guided_ghost" && (stage === "live" || stage === "sealing") ? (
               <div role="status" className="tip">
-                {guided?.stage === "seal_1000x"
-                  ? "LONG · 1000X is locked for this intro. Seal to see how a bluff works."
-                  : "Watch the scripted drop. Your liquidation stays private."}
+                {table?.aSealed
+                  ? "Hand sealed. Waiting for the first price."
+                  : "Seal LONG at 1000×. These cards are fixed for this demo."}
               </div>
             ) : null}
 
@@ -712,7 +885,7 @@ export function App() {
 
                   <div className="font-mono tabular-nums-strict min-w-0">
                     <div className="text-[9px] sm:text-[10px] text-ink-muted uppercase tracking-wider">
-                      YOUR PNL
+                      PRIVATE PNL
                     </div>
                     <div
                       data-testid="player-pnl"
@@ -821,7 +994,7 @@ export function App() {
                     {actionBusy
                       ? "SEALING..."
                       : gameMode === "guided_ghost"
-                        ? "SEAL & START DEMO"
+                        ? "SEAL LONG · 1000×"
                         : "SEAL IN TEE"}
                   </button>
                 </div>
@@ -878,7 +1051,7 @@ export function App() {
                   <button
                     type="button"
                     data-testid="btn-raise"
-                    disabled={!canRaise}
+                    disabled={!canRaise || (intro && !ready)}
                     onClick={() => void act((c) => c.raise(recommendedRaiseChips))}
                     className={`py-2.5 px-1 rounded-lg font-display text-sm sm:text-lg font-extrabold tracking-wider uppercase disabled:opacity-30 cursor-pointer transition ${
                       mySeat?.liquidated && canRaise
@@ -886,11 +1059,24 @@ export function App() {
                         : "bg-pot hover:bg-pot-bright text-void"
                     }`}
                   >
-                    {table?.pendingRaise && !facingRaise
-                      ? "BET IN"
-                      : mySeat?.liquidated
-                        ? `BLUFF +$${recommendedRaiseChips}`
-                        : `RAISE +$${recommendedRaiseChips}`}
+                    {intro ? (
+                      ready ? (
+                        <>
+                          <span>Bluff · Raise {recommendedRaiseChips} chips</span>
+                          <small>About {Math.max(1, Math.ceil(bluffTime / 1000))}s to act</small>
+                        </>
+                      ) : stage === "sealing" ? (
+                        "Sealed"
+                      ) : (
+                        coach[2]
+                      )
+                    ) : table?.pendingRaise && !facingRaise ? (
+                      "BET IN"
+                    ) : mySeat?.liquidated ? (
+                      `BLUFF +$${recommendedRaiseChips}`
+                    ) : (
+                      `RAISE +$${recommendedRaiseChips}`
+                    )}
                   </button>
                 </div>
               )}
@@ -906,7 +1092,7 @@ export function App() {
                     <h2>MEET VEX-09</h2>
                     <p>
                       {gameMode === "guided_ghost"
-                        ? "This scripted hand starts LONG at 1000X. Let the price wipe you out. VEX-09 can’t see the damage, so raise on the rebound."
+                        ? "Two moves. Seal your cards, then wait through the drop. When BLUFF lights up, press it. Raises close with 5 seconds left."
                         : "A scan reveals direction only. Flip after a scan to leave VEX-09 with stale intel."}
                     </p>
                   </>
@@ -935,7 +1121,11 @@ export function App() {
                       : "SETTLING ON SOLANA L1"
                     : "PREPARING PRIVATE TABLE"}
                 </div>
-                <div className="text-xs font-mono text-ink-secondary" role="status" data-testid="status-text">
+                <div
+                  className="text-xs font-mono text-ink-secondary"
+                  role="status"
+                  data-testid="status-text"
+                >
                   {settlementError ?? statusText}
                 </div>
 
@@ -954,11 +1144,7 @@ export function App() {
                       type="button"
                       data-testid="abort-settling-btn"
                       disabled={reconciling}
-                      onClick={() => {
-                        stopLoops();
-                        setSnapshot(null);
-                        setStage("landing");
-                      }}
+                      onClick={() => setPanel("leave")}
                       className="w-full py-2 rounded-lg bg-chassis border border-steel text-ink-secondary font-mono text-xs hover:text-ink-primary cursor-pointer"
                     >
                       RETURN TO LOBBY
@@ -979,6 +1165,8 @@ export function App() {
                 setGameMode(mode);
                 void startHand(mode);
               }}
+              onLobby={() => lobby()}
+              onLearn={() => lobby(true)}
               onOpenProof={() => setProofOpen(true)}
             />
           )}

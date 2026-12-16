@@ -1,0 +1,474 @@
+.lesson {
+  width: min(92%, 1190px);
+  margin: auto;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+}
+.lesson nav,
+.lab header,
+.lab footer,
+.options {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.lesson nav {
+  margin-top: 2vh;
+  gap: 12px;
+}
+.lesson nav button,
+.options button,
+.lesson nav b {
+  font: 600 14px/1.3 system-ui;
+  min-height: 44px;
+}
+.lesson nav > div {
+  text-align: center;
+  flex: 0 1 320px;
+}
+.lesson nav b,
+.lab small,
+.coach small,
+.tape > div {
+  font: 700 12px/1.3 monospace;
+  letter-spacing: 0.05em;
+  color: #cbc7b9;
+}
+.lesson progress {
+  display: block;
+  margin-top: 8px;
+  width: 100%;
+  height: 4px;
+  accent-color: var(--acid);
+}
+.lesson progress::-webkit-progress-bar {
+  background: #36372e;
+}
+.lesson progress::-webkit-progress-value {
+  background: var(--acid);
+}
+.lessonSpread {
+  display: grid;
+  grid-template-columns: 1.25fr 1fr;
+  gap: 6%;
+  align-items: center;
+  margin: auto 0;
+  padding: 24px 0 6vh;
+}
+.lab {
+  overflow: hidden;
+  border: 1px solid #454538;
+  border-radius: 12px;
+  background: radial-gradient(ellipse at center, #282c1b, #0b0c09 78%);
+  box-shadow: 0 18px 64px #0008;
+}
+.lab header,
+.lab footer {
+  border-bottom: 1px solid var(--rule);
+  background: #1d110f;
+  gap: 14px;
+  padding: 14px 5%;
+  font: 26px/1.2 Anton;
+}
+.lab header img {
+  height: 66px;
+  border-radius: 7px;
+}
+.lab header div:last-child,
+.lab footer div:last-child {
+  margin-left: auto;
+  text-align: right;
+}
+.lab header small,
+.lab footer small,
+.coach small {
+  display: block;
+  margin: 4px 0;
+}
+.lab footer {
+  background: #191a13;
+  border: 0;
+  border-top: 1px solid var(--rule);
+  min-height: 115px;
+}
+.lab footer b {
+  font: 32px Anton;
+  color: var(--acid);
+}
+.lab footer .dead {
+  color: var(--red);
+}
+.lab footer .card-bevel {
+  width: 84px;
+  height: 76px;
+}
+.lab footer [data-testid="player-card"] {
+  margin-right: 12px;
+}
+.scene {
+  position: relative;
+  display: grid;
+  place-items: center;
+  height: clamp(275px, 40vh, 445px);
+  text-align: center;
+  isolation: isolate;
+  background: radial-gradient(#ffffff0c 1px, transparent 1px) 0 0/7px 7px;
+}
+.scene b {
+  display: block;
+  color: var(--acid);
+  font: clamp(58px, 6vw, 95px) / 1.2 Anton;
+  animation: stamp 0.38s both;
+}
+.pool > div {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+  margin: 0 auto 18px;
+}
+.tower {
+  position: relative;
+  width: 88px;
+  height: 66px;
+}
+.tower i {
+  position: absolute;
+  left: 0;
+  width: 100%;
+  border: 5px dashed #191a13;
+  border-radius: 50%;
+  background: var(--acid);
+  box-shadow:
+    0 0 0 2px var(--acid),
+    0 5px #666d2b;
+  font: 36px/34px Georgia;
+  color: #101209;
+  animation: arrive 0.35s both;
+}
+.tower + i,
+.tower + div {
+  filter: hue-rotate(-55deg);
+}
+.tape {
+  width: 90%;
+  max-width: 580px;
+  text-align: left;
+}
+.tape > div b {
+  display: inline;
+  font-size: 23px;
+  color: var(--paper);
+}
+.tape svg {
+  width: 100%;
+  max-height: 30vh;
+  font: 700 16px monospace;
+}
+.inkLine {
+  stroke-dasharray: 1;
+  animation: writeLine 0.6s ease-out;
+}
+@keyframes writeLine {
+  from {
+    stroke-dashoffset: 1;
+  }
+}
+.apparition {
+  position: absolute;
+  right: 5%;
+  top: 1%;
+  width: 24%;
+  mix-blend-mode: screen;
+  animation: print 0.65s both;
+}
+.lesson[data-step="6"] .apparition {
+  display: none;
+}
+.peek {
+  display: grid;
+  justify-items: center;
+  gap: 24px;
+}
+.peek b {
+  font-size: 26px;
+}
+.peek .card-bevel {
+  width: 118px;
+  height: 100px;
+}
+.payoff img {
+  height: clamp(155px, 27vh, 300px);
+  mix-blend-mode: screen;
+  margin: auto;
+  animation: print 0.56s both;
+}
+.payoff b {
+  font-size: clamp(36px, 5vh, 58px);
+}
+.lesson[data-step="13"] .payoff b {
+  color: var(--red);
+}
+.coach h1 {
+  margin: 18px 0;
+  font: clamp(46px, 5.3vw, 84px) / 1.04 Anton;
+  text-transform: uppercase;
+  letter-spacing: -0.02em;
+  transform: skew(-5deg);
+  text-wrap: balance;
+  outline: none;
+}
+.lesson[data-step="4"] h1 {
+  color: var(--red);
+}
+.lesson[data-step="8"] h1 {
+  color: var(--acid);
+}
+.coach p {
+  font: 500 clamp(18px, 1.4vw, 22px) / 1.48 system-ui;
+  color: #e1ded0;
+  margin-bottom: 24px;
+  text-wrap: pretty;
+}
+.coach .deal {
+  font-size: clamp(19px, 1.9vw, 28px);
+  text-transform: uppercase;
+  margin-top: 12px;
+}
+.coach .deal:disabled {
+  background: #46473d;
+  color: #d2d3c3;
+  box-shadow: none;
+}
+.options {
+  gap: 10px;
+}
+.options button {
+  flex: 1;
+  background: #191a15;
+  border: 1px solid #62644e;
+  border-radius: 5px;
+  min-height: 54px;
+  font: 20px Anton;
+}
+.options button[aria-pressed="true"],
+.lesson[data-step="1"] .options button:first-child {
+  color: var(--acid);
+  border-color: currentColor;
+}
+.lesson[data-step="1"] .options button:last-child {
+  color: #ff897b;
+  border-color: currentColor;
+}
+.options.bonus button {
+  margin-top: 14px;
+  font: 600 15px system-ui;
+  min-height: 44px;
+}
+@media (max-width: 900px) {
+  .lessonSpread {
+    gap: 4%;
+  }
+  .lab footer {
+    gap: 8px;
+    padding-inline: 12px;
+  }
+  .lab footer .card-bevel {
+    width: 63px;
+    height: 76px;
+  }
+  .lab footer [data-testid="player-card"] {
+    margin-right: 0;
+  }
+  .lab footer .card-bevel .font-display {
+    font-size: 15px;
+  }
+  .lab footer b {
+    font-size: 23px;
+  }
+  .lab footer small {
+    font-size: 10px;
+  }
+}
+@media (max-width: 760px) {
+  .lesson {
+    max-width: 510px;
+  }
+  .lesson nav {
+    margin: 0 0 6px;
+    gap: 6px;
+  }
+  .lesson nav b {
+    font-size: 10px;
+  }
+  .lesson nav button {
+    font-size: 13px;
+    white-space: nowrap;
+  }
+  .lesson nav > div {
+    flex-basis: 140px;
+  }
+  .lessonSpread {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 18px;
+    margin: 0;
+    padding: 0 0 24px;
+  }
+  .lab header {
+    padding: 6px 12px;
+    font-size: 19px;
+  }
+  .lab header img {
+    height: 42px;
+  }
+  .lab header small,
+  .scene small {
+    font-size: 10px;
+    margin: 0;
+  }
+  .scene {
+    height: clamp(158px, 25vh, 235px);
+  }
+  .scene b {
+    font-size: 44px;
+  }
+  .lab footer {
+    min-height: 78px;
+    padding: 8px;
+    gap: 6px;
+    justify-content: space-between;
+  }
+  .lab footer div:last-child {
+    margin: 0;
+  }
+  .lab footer .card-bevel {
+    width: clamp(51px, 15vw, 68px);
+    height: 65px;
+  }
+  .lab footer b {
+    font-size: 20px;
+  }
+  .lab footer small {
+    font-size: 9px;
+  }
+  .tape svg {
+    max-height: 19vh;
+  }
+  .tape > div b {
+    font-size: 18px;
+  }
+  .peek {
+    gap: 10px;
+  }
+  .peek b {
+    font-size: 19px;
+  }
+  .peek .card-bevel {
+    width: 90px;
+    height: 70px;
+  }
+  .payoff img {
+    height: clamp(108px, 18vh, 180px);
+  }
+  .payoff b {
+    font-size: 28px;
+  }
+  .coach .kicker,
+  .coach small {
+    font-size: 11px;
+  }
+  .coach h1 {
+    font-size: clamp(32px, 9vw, 44px);
+    margin: 9px 0 12px;
+  }
+  .coach p {
+    font-size: 16px;
+    line-height: 1.36;
+    margin-bottom: 14px;
+  }
+  .coach .deal {
+    padding: 10px 14px;
+  }
+  .options button {
+    min-height: 46px;
+  }
+}
+@media (max-height: 760px) and (max-width: 760px) {
+  .scene {
+    height: 156px;
+  }
+  .lessonSpread {
+    gap: 11px;
+  }
+  .payoff img {
+    height: 114px;
+  }
+  .coach h1 {
+    font-size: 31px;
+  }
+  .coach p {
+    margin-bottom: 8px;
+  }
+}
+.lesson nav button {
+  min-width: 48px;
+}
+.whatIf {
+  font: 600 15px system-ui;
+  min-height: 46px;
+  width: 100%;
+  margin-top: 9px;
+  color: var(--paper);
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.lesson[data-step="6"] .payoff b {
+  color: var(--red);
+}
+.lab:has(.payoff, .apparition) .scene {
+  background-color: #10110d;
+}
+.payoff {
+  mix-blend-mode: screen;
+}
+.lab footer {
+  justify-content: space-between;
+}
+.lab footer div:last-child {
+  margin-left: 0;
+}
+.lesson .lab small {
+  line-height: 1.4;
+}
+.lesson .lessonSpread .peek .card-bevel .font-display {
+  font-size: 20px !important;
+}
+@media (min-width: 761px) {
+  .lab footer {
+    gap: 8px;
+  }
+  .lab footer .card-bevel .font-display {
+    font-size: 17px;
+  }
+}
+@media (max-width: 760px) {
+  .lab footer .card-bevel .font-display {
+    font-size: 14px !important;
+  }
+  .lab footer .card-bevel .font-mono {
+    letter-spacing: 0;
+  }
+  .lab .scene .tape text {
+    font-size: 18px;
+  }
+}
+@media (max-width: 375px) {
+  .lab footer .card-bevel .font-display {
+    font-size: 12px !important;
+  }
+  .lab footer .card-bevel {
+    width: 52px;
+  }
+}

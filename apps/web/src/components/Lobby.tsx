@@ -1,7 +1,7 @@
 import type { GameMode } from "@blind-call/sdk";
 
 const modes = [
-  ["guided_ghost", "guided", "Guided Ghost", "Scripted demo · Learn the bluff against VEX-09."],
+  ["guided_ghost", "guided", "Guided Ghost", "Timed Devnet demo · Scripted price and rival."],
   ["live", "live", "Live Pyth", "Competitive · Live SOL/USD against VEX-09."],
   ["turbo", "turbo", "Turbo", "Competitive · High-volatility replay against VEX-09."],
 ] as const;
@@ -10,10 +10,14 @@ export function Lobby({
   mode,
   select,
   play,
+  learn,
+  learned,
 }: {
   mode: GameMode;
   select: (mode: GameMode) => void;
   play: () => void;
+  learn: () => void;
+  learned: boolean;
 }) {
   return (
     <main className="lobby">
@@ -30,7 +34,11 @@ export function Lobby({
           </h1>
           <p>Your position is your hand. Even at −100%, you can bluff your rival into folding.</p>
         </div>
-        <div className="entry">
+        <div className="entry" data-new={!learned && mode === "guided_ghost"}>
+          <button className="learn" data-testid="learn" onClick={learn}>
+            <b>{learned ? "REPLAY LESSON" : "LEARN TO PLAY"}</b>
+            <span>Practice · No timer →</span>
+          </button>
           <nav aria-label="Game mode">
             {modes.map(([id, test, name]) => (
               <button

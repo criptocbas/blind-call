@@ -9,6 +9,7 @@ interface HoleCardPairProps {
   counterFlipped?: boolean;
   scanAnimKey?: number;
   compact?: boolean;
+  practice?: boolean;
 }
 
 /**
@@ -26,6 +27,7 @@ export function HoleCardPair({
   counterFlipped = false,
   scanAnimKey = 0,
   compact = false,
+  practice = false,
 }: HoleCardPairProps) {
   const cardDims = compact
     ? "w-[82px] h-[54px] sm:w-[102px] sm:h-[60px]"
@@ -46,9 +48,7 @@ export function HoleCardPair({
 
   return (
     <div
-      className={`flex items-center gap-1.5 sm:gap-2 relative ${
-        liquidated ? "animate-ghost-hit" : ""
-      }`}
+      className={`flex items-center gap-1.5 sm:gap-2 relative ${liquidated ? "animate-ghost-hit" : ""}`}
       data-testid={isOpponent ? "opponent-card" : "player-card"}
     >
       {/* CARD 1: DIRECTION */}
@@ -127,7 +127,7 @@ export function HoleCardPair({
         </span>
         {isOpponent && (
           <span className="absolute top-1 right-1.5 font-mono text-[7px] text-tee/80 leading-none">
-            TDX
+            {practice ? "?" : "TDX"}
           </span>
         )}
 
@@ -159,7 +159,9 @@ export function HoleCardPair({
         {isOpponent
           ? showDirection
             ? `${isLong ? "▲ LONG" : "▼ SHORT"} · ??X`
-            : "🔒 SEALED // TDX"
+            : practice
+              ? "Hidden practice cards"
+              : "🔒 SEALED // TDX"
           : sealed
             ? `${isLong ? "▲ LONG" : "▼ SHORT"} · ${leverage}X`
             : "UNSEALED"}
@@ -194,13 +196,7 @@ function FractureOverlay() {
         strokeLinecap="round"
         strokeLinejoin="round"
       />
-      <path
-        d="M38 24 L68 18 L86 34"
-        stroke="#FF1E38"
-        strokeWidth="1.3"
-        strokeOpacity="0.8"
-        fill="none"
-      />
+      <path d="M38 24 L68 18 L86 34" stroke="#FF1E38" strokeWidth="1.3" strokeOpacity="0.8" fill="none" />
     </svg>
   );
 }

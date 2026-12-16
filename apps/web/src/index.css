@@ -241,7 +241,7 @@
   background: transparent;
   border-color: var(--rule);
 }
-.mast > div:first-child > span:first-child {
+.mast button.brand {
   font: 29px Anton;
   letter-spacing: -0.025em;
   transform: skew(-7deg);
@@ -660,7 +660,7 @@
     height: 56px;
     padding: 0 12px;
   }
-  .mast > div:first-child > span:first-child {
+  .mast button.brand {
     font-size: 20px;
     white-space: nowrap;
   }
@@ -1714,12 +1714,285 @@
   cursor: default;
 }
 .dock button[aria-pressed="false"]:disabled {
-  opacity: .45;
+  opacity: 0.45;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .room, .room *::before, .room *::after {
+  .room,
+  .room *::before,
+  .room *::after {
     animation: none !important;
     transition: none !important;
+  }
+}
+.mast button.brand {
+  border: 0;
+  background: none;
+  border-radius: 0;
+  padding: 0;
+  flex-shrink: 0;
+  color: var(--paper);
+}
+.room:has(.lesson) .mast [data-testid="active-mode-badge"] {
+  color: var(--acid);
+}
+.room:has(.lesson) .mast > div:first-child {
+  flex-wrap: nowrap;
+}
+.room:has(.lesson) .mast > div:first-child > span {
+  display: block;
+}
+.mast button.how {
+  font: 600 14px system-ui;
+}
+.learn {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 56px;
+  border: 1px solid #a6b136;
+  border-radius: 5px;
+  padding: 10px 18px;
+  margin-bottom: 20px;
+  background: #1a1e0c;
+}
+.learn b {
+  font: 23px Anton;
+  color: var(--acid);
+}
+.learn span {
+  font: 600 14px system-ui;
+}
+.entry {
+  margin-top: 2.5vh;
+}
+.leave,
+.resume {
+  margin: auto auto;
+  color: var(--paper);
+  background: #131411;
+  padding: 24px;
+  width: min(92vw, 430px);
+  border: 1px solid #484935;
+  text-align: center;
+}
+.leave::backdrop {
+  background: #050604d9;
+}
+.leave h2,
+.resume h1 {
+  font: 36px Anton;
+  text-transform: uppercase;
+}
+.leave p,
+.resume p {
+  margin: 18px 0;
+  font: 16px/1.4 system-ui;
+}
+.leave button,
+.resume button {
+  min-height: 44px;
+  margin-top: 8px;
+  justify-content: center;
+  font-size: 18px;
+}
+.resume img {
+  width: 150px;
+  margin: auto;
+}
+.afterHand {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 5px;
+  border-top: 1px dashed var(--rule);
+  font: 600 14px system-ui;
+}
+.afterHand a {
+  min-height: 44px;
+  display: grid;
+  align-items: center;
+}
+@media (max-width: 900px) {
+  .mast button.how {
+    font-size: 0;
+  }
+  .mast button.how:after {
+    content: "?";
+    font: 700 16px system-ui;
+  }
+  .room:has(.lobby) .mast button.how {
+    font: 600 13px system-ui;
+  }
+  .room:has(.lobby) .mast button.how:after {
+    display: none;
+  }
+  .room:has(.lobby) .poster img {
+    width: min(65vw, 27vh);
+  }
+  .room:has(.lobby) .poster {
+    padding-block: 12px;
+  }
+  .entry {
+    margin-top: 0;
+  }
+  .learn {
+    min-height: 48px;
+    margin-bottom: 9px;
+    padding: 7px 12px;
+  }
+  .learn b {
+    font-size: 19px;
+  }
+  .learn span {
+    font-size: 13px;
+  }
+  .afterHand {
+    font-size: 12px;
+  }
+  .afterHand a {
+    font-size: 11px;
+  }
+}
+@media (max-height: 760px) and (max-width: 760px) {
+  .lobby footer {
+    padding: 7px 0;
+  }
+  .room:has(.lobby) .poster img {
+    width: min(57vw, 23vh);
+  }
+  .hook h1 {
+    font-size: min(13.6vw, 7.5vh);
+  }
+  .entry small {
+    margin: 6px 0;
+  }
+}
+.table-play[data-intro="true"] .dock > .grid {
+  display: block;
+}
+.table-play[data-intro="true"] .dock > .grid button:disabled:not([data-testid="btn-raise"]),
+.table-play[data-intro="true"] .dock > div:nth-child(2):has([data-testid="seal-hand-btn"]) > div {
+  display: none;
+}
+.table-play[data-intro="true"] .dock [data-testid="seal-hand-btn"],
+.table-play[data-intro="true"] .dock [data-testid="btn-raise"] {
+  width: 100%;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 22px;
+  font: 24px Anton;
+  letter-spacing: 0.025em;
+  text-transform: uppercase;
+  min-height: 60px;
+}
+.table-play[data-intro="true"] .dock [data-testid="btn-raise"]:disabled {
+  background: #292a23;
+  color: #ceccbe;
+  opacity: 1;
+  box-shadow: none;
+  border: 1px dashed #62634e;
+  animation: none;
+}
+.table-play[data-ready="true"] .dock [data-testid="btn-raise"]:enabled {
+  animation: lightUp 0.5s ease-out both;
+}
+@keyframes lightUp {
+  0% {
+    box-shadow: 0 0 32px #deff16a6;
+    transform: translateY(3px);
+  }
+}
+.table-play[data-intro="true"] .dock [data-testid="btn-raise"] small {
+  font: 700 14px monospace;
+  text-transform: none;
+}
+.handGuide {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #26251b;
+  border-block: 1px solid #514933;
+  gap: 14px;
+  padding: 8px 16px;
+  min-height: 82px;
+}
+.handGuide img {
+  width: 64px;
+  mix-blend-mode: screen;
+  animation: arrive 0.35s both;
+}
+.handGuide strong {
+  font: 25px Anton;
+  text-transform: uppercase;
+}
+.handGuide p {
+  font: 500 16px/1.4 system-ui;
+}
+[data-ready="true"] .handGuide {
+  background: #232817;
+  border-color: var(--acid);
+}
+[data-ready="true"] .handGuide strong {
+  color: var(--acid);
+}
+.table-play[data-intro="true"] .tip {
+  font: 500 16px system-ui;
+}
+.room:has(.table-play[data-intro="true"]:not([inert])) .mast > div:nth-child(2) > div {
+  display: none;
+}
+@media (max-width: 760px) {
+  .handGuide {
+    padding: 7px 9px;
+    gap: 8px;
+  }
+  .handGuide strong {
+    font-size: 19px;
+  }
+  .handGuide img {
+    width: 42px;
+  }
+  .handGuide p,
+  .table-play[data-intro="true"] .tip {
+    font-size: 14px;
+  }
+  .table-play[data-intro="true"] .dock [data-testid="btn-raise"] {
+    flex-direction: column;
+    gap: 0;
+    font-size: 20px;
+    padding: 6px;
+  }
+  .table-play[data-intro="true"] .dock [data-testid="btn-raise"] small {
+    font-size: 12px;
+  }
+  .table-play[data-intro="true"] .dock [data-testid="seal-hand-btn"] {
+    font-size: 20px;
+  }
+}
+.entry[data-new="true"] .learn {
+  background: var(--acid);
+  color: #10110e;
+  box-shadow: 0 3px #879912;
+}
+.entry[data-new="true"] .learn b {
+  color: inherit;
+}
+.entry[data-new="true"] .deal {
+  border: 1px solid var(--acid);
+  background: #1c1e10;
+  color: var(--acid);
+  box-shadow: none;
+}
+.entry .deal:focus-visible {
+  outline-offset: 5px;
+}
+@media (max-width: 760px) {
+  .entry .deal,
+  .entry .learn {
+    min-height: 50px;
   }
 }

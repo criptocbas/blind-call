@@ -8,6 +8,8 @@ interface ShowdownModalProps {
   gameMode: GameMode;
 
   onRematch: (mode: GameMode) => void;
+  onLobby: () => void;
+  onLearn: () => void;
   onOpenProof: () => void;
 }
 
@@ -100,6 +102,8 @@ export function ShowdownModal({
   gameMode,
 
   onRematch,
+  onLobby,
+  onLearn,
   onOpenProof,
 }: ShowdownModalProps) {
   const [nextMode, onChangeMode] = useState(gameMode);
@@ -128,13 +132,16 @@ export function ShowdownModal({
     ],
   ] as const;
   return (
-    <div data-testid="showdown-modal"
+    <div
+      data-testid="showdown-modal"
       data-via={settlement.settledVia}
       data-vault={settlement.vaultAfter}
       data-balance-a={settlement.balAAfter}
       data-balance-b={settlement.balBAfter}
       data-net={net}
-      data-outcome={table.outcomeCode} className={`receipt ${result} ${ghost ? "jackpot" : "standard"}`}>
+      data-outcome={table.outcomeCode}
+      className={`receipt ${result} ${ghost ? "jackpot" : "standard"}`}
+    >
       <div className="w-full text-center space-y-3">
         {result === "won" && (
           <div className="collect" aria-hidden="true">
@@ -157,7 +164,13 @@ export function ShowdownModal({
               pres.headline
             )}
           </h2>
-          {!ghost && <p>{pres.subtitle}</p>}
+          {!ghost && (
+            <p>
+              {gameMode === "guided_ghost" && result === "lost" && table.outcomeCode === "exposedGhost"
+                ? "VEX-09 stayed to showdown. Your −100% position lost. Next time press Bluff as soon as it lights up, before the final 5 seconds."
+                : pres.subtitle}
+            </p>
+          )}
           <div className="score">
             <div>
               {ghost ? "POSITION" : "FINAL POT"}
@@ -252,17 +265,23 @@ export function ShowdownModal({
           </button>
         </div>
 
-        {settlement.l1Signature && (
-          <a
-            href={`https://solscan.io/tx/${settlement.l1Signature}?cluster=devnet`}
-            target="_blank"
-            rel="noreferrer"
-            data-testid="solscan-settlement-link"
-            className="inline-block text-xs font-mono text-pot hover:underline"
-          >
-            View Solana L1 Settlement TX ({settlement.l1Signature.slice(0, 8)}...) ↗
-          </a>
-        )}
+        <nav className="afterHand">
+          <button data-testid="return-lobby" onClick={onLobby}>
+            ← Return to lobby
+          </button>
+          <button onClick={onLearn}>How to play</button>
+          {settlement.l1Signature && (
+            <a
+              href={`https://solscan.io/tx/${settlement.l1Signature}?cluster=devnet`}
+              target="_blank"
+              rel="noreferrer"
+              data-testid="solscan-settlement-link"
+              className="inline-block text-xs font-mono text-pot hover:underline"
+            >
+              Settlement ↗
+            </a>
+          )}
+        </nav>
       </div>
     </div>
   );
