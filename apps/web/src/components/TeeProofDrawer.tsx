@@ -34,9 +34,7 @@ export function TeeProofDrawer({
   const teeReceipts = receipts.filter((r) => r.layer === "TEE");
   const avgTeeMs =
     teeReceipts.length > 0
-      ? Math.round(
-          teeReceipts.reduce((acc, r) => acc + r.latencyMs, 0) / teeReceipts.length
-        )
+      ? Math.round(teeReceipts.reduce((acc, r) => acc + r.latencyMs, 0) / teeReceipts.length)
       : null;
 
   const oracleLabel =
@@ -47,7 +45,10 @@ export function TeeProofDrawer({
         : "Pyth Lazer SOL/USD (Live)";
 
   return (
-    <aside className="fixed top-0 right-0 h-dvh w-full max-w-md bg-chassis/98 border-l border-rail z-50 flex flex-col shadow-2xl backdrop-blur">
+    <aside
+      aria-label="Enclave proof"
+      className="evidence fixed top-0 right-0 h-dvh w-full max-w-md bg-chassis/98 border-l border-rail z-50 flex flex-col shadow-2xl backdrop-blur"
+    >
       <div className="flex items-center justify-between px-5 py-4 border-b border-rail">
         <div className="flex items-center gap-2">
           <span className="h-2.5 w-2.5 rounded-full bg-tee animate-pulse" />
@@ -66,12 +67,10 @@ export function TeeProofDrawer({
 
       <div className="flex-1 overflow-y-auto p-5 space-y-4 font-mono text-xs">
         <section className="space-y-2 bg-obsidian border border-rail rounded-lg p-3.5">
-          <div className="text-[11px] uppercase tracking-wider text-ink-muted">
-            Execution Environment
-          </div>
+          <div className="text-[11px] uppercase tracking-wider text-ink-muted">Execution Environment</div>
           <Row
             label="ENCLAVE"
-            value={attested ? "Intel TDX Verified ✓" : "Connecting..."}
+            value={attested ? "Intel TDX Verified ✓" : "Not verified"}
             accent="text-tee"
           />
           <Row label="ENDPOINT" value="devnet-tee.magicblock.app" />
@@ -109,15 +108,13 @@ export function TeeProofDrawer({
             value={
               telemetry.avgTickIntervalMs !== null
                 ? `${telemetry.avgTickIntervalMs}ms / ${telemetry.maxTickGapMs ?? 0}ms`
-                : "Measuring..."
+                : "Awaiting data"
             }
           />
           <Row
             label="AVG TICK TX LATENCY"
             value={
-              telemetry.avgTickLatencyMs !== null
-                ? `${telemetry.avgTickLatencyMs}ms`
-                : "Measuring..."
+              telemetry.avgTickLatencyMs !== null ? `${telemetry.avgTickLatencyMs}ms` : "Awaiting data"
             }
           />
           <Row
@@ -125,7 +122,7 @@ export function TeeProofDrawer({
             value={
               telemetry.visualVsAuthMaxDivergenceBps !== null
                 ? `${telemetry.visualVsAuthMaxDivergenceBps.toFixed(2)} bps`
-                : "0.00 bps (Synced)"
+                : "No samples yet"
             }
           />
         </section>
@@ -207,9 +204,7 @@ export function TeeProofDrawer({
                   <div className="flex items-center gap-2 min-w-0">
                     <span
                       className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${
-                        r.layer === "TEE"
-                          ? "bg-tee-dim text-tee"
-                          : "bg-pot-dim text-pot"
+                        r.layer === "TEE" ? "bg-tee-dim text-tee" : "bg-pot-dim text-pot"
                       }`}
                     >
                       {r.layer}

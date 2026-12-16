@@ -133,6 +133,7 @@ export function LiveChartCanvas({
         const ratio = i / 4;
         const pVal = maxP - ratio * (maxP - minP);
         const y = padTop + ratio * (h - padTop - padBot);
+        if (Math.abs(y - toY(latest)) < 16) continue;
         ctx.fillText(`$${pVal.toFixed(3)}`, plotW + 6, y + 3);
       }
       ctx.restore();
@@ -140,8 +141,7 @@ export function LiveChartCanvas({
       const isWinning =
         !liquidated &&
         entryPriceUsd !== null &&
-        ((side === 1 && latest >= entryPriceUsd) ||
-          (side === -1 && latest <= entryPriceUsd));
+        ((side === 1 && latest >= entryPriceUsd) || (side === -1 && latest <= entryPriceUsd));
 
       const lineColor = liquidated
         ? "#fff6d8"
@@ -194,11 +194,13 @@ export function LiveChartCanvas({
         ctx.stroke();
         ctx.setLineDash([]);
 
-        const liqLabel = liquidated ? `LIQ HIT $${liqPriceUsd.toFixed(4)}` : `LIQ $${liqPriceUsd.toFixed(4)}`;
+        const liqLabel = liquidated
+          ? `LIQ HIT $${liqPriceUsd.toFixed(4)}`
+          : `LIQ $${liqPriceUsd.toFixed(4)}`;
         ctx.font = '700 10px "JetBrains Mono", monospace';
         const tw = ctx.measureText(liqLabel).width + 12;
         const lx = Math.max(6, plotW - tw - 6);
-        const lyBox = side === -1 ? Math.min(h - 20, ly + 4) : Math.max(4, ly - 18);
+        const lyBox = side === -1 ? Math.max(4, ly - 20) : Math.min(h - 20, ly + 4);
         ctx.fillStyle = "rgba(47, 12, 20, 0.94)";
         ctx.strokeStyle = "#ff5348";
         ctx.lineWidth = 1;
@@ -224,18 +226,6 @@ export function LiveChartCanvas({
         ctx.stroke();
         ctx.setLineDash([]);
 
-        const label = `ENTRY $${entryPriceUsd.toFixed(4)}`;
-        ctx.font = '600 10px "JetBrains Mono", monospace';
-        const tw = ctx.measureText(label).width + 10;
-        const eyBox = Math.max(4, Math.min(h - 20, ey + (side === 1 ? -20 : 4)));
-        ctx.fillStyle = "rgba(17, 22, 25, 0.92)";
-        ctx.strokeStyle = "rgba(150, 163, 158, 0.45)";
-        ctx.beginPath();
-        ctx.roundRect(6, eyBox, tw, 16, 4);
-        ctx.fill();
-        ctx.stroke();
-        ctx.fillStyle = "#F2EFE9";
-        ctx.fillText(label, 11, eyBox + 11.5);
         ctx.restore();
       }
 
@@ -267,7 +257,7 @@ export function LiveChartCanvas({
             ? "rgba(218, 255, 16, 0.22)"
             : entryPriceUsd === null
               ? "rgba(100, 210, 255, 0.16)"
-              : "rgba(255, 59, 92, 0.22)"
+              : "rgba(255, 59, 92, 0.22)",
       );
       grad.addColorStop(1, "rgba(6, 8, 9, 0)");
       ctx.fillStyle = grad;
@@ -317,12 +307,27 @@ export function LiveChartCanvas({
       ctx.fill();
       ctx.fillStyle = "#060809";
       ctx.font = '700 10px "JetBrains Mono", monospace';
-      ctx.fillText(
-        w < 460 ? latest.toFixed(2) : `$${latest.toFixed(3)}`,
-        plotW + 6,
-        pillY + 13
-      );
+      ctx.fillText(w < 460 ? latest.toFixed(2) : `$${latest.toFixed(3)}`, plotW + 6, pillY + 13);
       ctx.restore();
+
+      // Paint text last so a crossing wick cannot strike through the entry price.
+      if (entryPriceUsd && entryPriceUsd > 0 && entryPriceUsd >= minP && entryPriceUsd <= maxP) {
+        ctx.save();
+        const ey = toY(entryPriceUsd);
+        const label = `ENTRY $${entryPriceUsd.toFixed(4)}`;
+        ctx.font = '600 10px "JetBrains Mono", monospace';
+        const tw = ctx.measureText(label).width + 10;
+        const eyBox = Math.max(4, Math.min(h - 20, ey + (side === 1 ? -20 : 4)));
+        ctx.fillStyle = "rgba(17, 22, 25, 0.92)";
+        ctx.strokeStyle = "rgba(150, 163, 158, 0.45)";
+        ctx.beginPath();
+        ctx.roundRect(6, eyBox, tw, 16, 4);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = "#F2EFE9";
+        ctx.fillText(label, 11, eyBox + 11.5);
+        ctx.restore();
+      }
 
       // Mode watermark bottom-left
       ctx.fillStyle = "rgba(150, 163, 158, 0.75)";

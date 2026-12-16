@@ -56,6 +56,7 @@ export function OpponentSeatRail({
 
   return (
     <section
+      data-action={lastActivity?.kind}
       aria-label="Opponent Seat"
       className="flex items-center justify-between gap-2 sm:gap-4 bg-obsidian/90 border border-rail rounded-xl px-3 py-2 sm:px-4 sm:py-2.5 shadow-lg"
     >

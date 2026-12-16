@@ -1065,3 +1065,637 @@
     display: none;
   }
 }
+
+/* Table lighting and the two seats */
+.room:has(.table-play:not([inert])) {
+  background:
+    radial-gradient(ellipse at 35% -15%, #3c1512, transparent 44%),
+    radial-gradient(ellipse at bottom, #242611, transparent 65%), #080907;
+}
+.table-play > section:first-child {
+  box-shadow:
+    inset 0 2px #ff53444d,
+    0 4px 8px #0006;
+}
+.table-play > section:first-child .fox {
+  animation: print 0.42s;
+}
+.table-play [data-action="raise"] {
+  border-color: var(--red);
+}
+.table-play [data-action="call"] {
+  border-color: var(--acid);
+}
+.table-play [data-action="fold"] [data-testid="opponent-card"] {
+  animation: discard 0.45s forwards;
+}
+[data-testid="opponent-action-pill"] {
+  font-weight: 700;
+  animation: decision 0.32s;
+}
+@keyframes decision {
+  from {
+    transform: translateX(-12px);
+    background: var(--red);
+  }
+}
+.board {
+  box-shadow: inset 0 0 48px #0007;
+  background-image:
+    radial-gradient(#fff1 0.65px, transparent 0.75px),
+    radial-gradient(ellipse at top, #24271a, #0b0d09 78%);
+  background-size:
+    6px 6px,
+    cover;
+}
+.dock {
+  box-shadow:
+    inset 0 2px #deff162b,
+    0 8px 25px #0006;
+}
+.dock .grid button:enabled {
+  box-shadow:
+    inset 0 -4px #0004,
+    inset 0 1px #fff3;
+}
+
+.dock [data-testid="btn-call"]:enabled {
+  background: var(--paper);
+  color: #111;
+}
+.clay {
+  width: 42px;
+  height: 39px;
+  position: relative;
+}
+.clay i {
+  position: absolute;
+  left: 0;
+  width: 100%;
+  aspect-ratio: 2;
+  border: 1px solid #0b0c08;
+  border-radius: 50%;
+  background: repeating-conic-gradient(var(--acid) 0 29deg, #171a0a 29deg 45deg);
+  box-shadow: 0 2px #777f16;
+  animation: arrive 0.24s both;
+}
+.clay i:after {
+  content: "";
+  position: absolute;
+  inset: 13%;
+  border-radius: 50%;
+  border: 2px solid var(--acid);
+  background: #262912;
+}
+.board .animate-pot-pop {
+  animation: stack 0.38s;
+}
+@keyframes stack {
+  35% {
+    scale: 1.16;
+    filter: brightness(1.5);
+  }
+}
+[data-final="true"] .board {
+  border-color: #ff524481;
+}
+[data-final="true"] [data-testid="hand-clock"] {
+  animation: lastBeat 0.45s;
+}
+@keyframes lastBeat {
+  from {
+    transform: scale(1.18);
+    color: var(--paper);
+  }
+}
+.fuse,
+.counter i {
+  display: block;
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  width: 100%;
+  height: 3px;
+  transform-origin: left;
+  transition: transform 0.1s linear;
+  background: var(--red);
+  box-shadow: 0 0 15px var(--red);
+}
+.fuse {
+  bottom: auto;
+  top: 0;
+}
+.card-bevel {
+  box-shadow:
+    1px 3px 0 #656253,
+    0 8px 10px #0009;
+}
+.card-hatch {
+  animation: dealCard 0.35s both;
+}
+.card-bevel:nth-child(2) {
+  animation-delay: 0.09s;
+}
+@keyframes dealCard {
+  from {
+    opacity: 0;
+    transform: translate(65px, -35px) rotate(25deg);
+  }
+}
+[data-testid="opponent-direction-card"].animate-card-reveal {
+  background: #101e20;
+  border-color: #77e0ff;
+  color: #77e0ff;
+  box-shadow: 0 0 20px #65e0ff50;
+}
+[data-testid="opponent-direction-card"] .animate-scan-laser {
+  animation: readBeam 0.48s 0.2s both;
+}
+@keyframes readBeam {
+  from {
+    top: 0;
+  }
+  80% {
+    opacity: 1;
+  }
+  to {
+    top: 100%;
+    opacity: 0;
+  }
+}
+.intel,
+.counter {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  background: #0c2427;
+  color: #9eecff;
+  font: 700 13px/1.35 monospace;
+  text-align: center;
+  padding: 12px;
+  animation: arrive 0.22s;
+}
+.intel b {
+  color: var(--acid);
+}
+.counter {
+  background: var(--red);
+  color: #120907;
+  padding: 8px;
+}
+.counter strong,
+.counter b {
+  font: 25px/1.2 Anton;
+}
+.counter b {
+  min-width: 55px;
+}
+.counter i {
+  background: var(--paper);
+}
+.counter-scan-alarm .dock [data-testid="btn-flip"]:enabled {
+  background: var(--red);
+  color: #100b09;
+  animation: heartbeat 0.5s infinite;
+}
+@keyframes heartbeat {
+  30% {
+    box-shadow: 0 0 20px var(--red);
+    transform: scale(1.06);
+  }
+}
+.animate-ghost-hit .card-bevel {
+  animation: burn 0.52s both;
+}
+@keyframes burn {
+  from {
+    background: var(--paper);
+    color: black;
+  }
+  25% {
+    background: #ff5244;
+    transform: rotate(-7deg);
+  }
+}
+.animate-ghost-hit path {
+  stroke-dasharray: 160;
+  animation: breakLine 0.24s both;
+}
+@keyframes breakLine {
+  from {
+    stroke-dashoffset: 160;
+  }
+}
+.bluff {
+  isolation: isolate;
+  z-index: 2;
+}
+.bluff img {
+  animation: possess 0.8s cubic-bezier(0.2, 0.8, 0.3, 1) both;
+  pointer-events: none;
+}
+@keyframes possess {
+  from {
+    opacity: 0;
+    transform: translate(max(-26vw, -320px), 95px) scale(0.25);
+  }
+  24% {
+    opacity: 1;
+    transform: translate(max(-26vw, -320px), 50px) rotate(-14deg) scale(1.65);
+  }
+  58% {
+    transform: translate(-10vw, -18px) rotate(10deg) scale(1.36);
+  }
+}
+.bluff strong {
+  display: inline-block;
+  animation: stamp 0.35s 0.18s both;
+}
+.bluff p {
+  animation-delay: 0.36s;
+}
+.bluff:has(+ .dock [data-testid="btn-raise"]:enabled) {
+  border-bottom-color: var(--acid);
+}
+/* Dealing, reveal and payout */
+.waiting {
+  overflow: auto;
+  align-items: safe center;
+}
+.waiting > div {
+  max-width: 500px;
+}
+.waiting h2 {
+  transform: skew(-5deg);
+  font-size: clamp(36px, 6vh, 66px);
+}
+.waiting p {
+  max-width: 360px;
+  margin-inline: auto;
+  color: var(--paper);
+  font-size: 17px;
+}
+.shuffle {
+  width: 84px;
+  height: 8px;
+  margin: 24px auto 12px;
+  background: repeating-linear-gradient(-65deg, var(--acid) 0 4px, transparent 4px 8px);
+  animation: shuffle 0.9s linear infinite;
+  background-size: 35.3px 100%;
+}
+@keyframes shuffle {
+  to {
+    background-position: 35.3px;
+  }
+}
+.muck > div {
+  display: flex;
+  justify-content: center;
+  margin-bottom: 24px;
+}
+.muck i {
+  display: grid;
+  place-items: center;
+  font: 58px Georgia;
+  color: var(--red);
+  background: #251613;
+  width: 82px;
+  height: 108px;
+  border: 4px double;
+  border-radius: 6px;
+  rotate: -12deg;
+  animation: discard 0.65s both reverse;
+}
+.muck i + i {
+  rotate: 12deg;
+  color: var(--acid);
+  animation-delay: 0.1s;
+}
+@keyframes discard {
+  to {
+    transform: translateY(-65px) rotateY(90deg);
+    opacity: 0;
+  }
+}
+.fault,
+[data-testid="status-text"] {
+  overflow-wrap: anywhere;
+  max-height: 20vh;
+  overflow: auto;
+}
+.fault button,
+.evidence button {
+  min-height: 44px;
+  text-transform: uppercase;
+}
+.fault {
+  background: #341612;
+  color: #ffc3b7;
+}
+.evidence {
+  background: #10110f;
+  border-left: 2px solid var(--acid);
+  animation: slideIn 0.24s both;
+}
+@keyframes slideIn {
+  from {
+    transform: translateX(100%);
+  }
+}
+.evidence h2 {
+  font: 27px Anton;
+  text-transform: uppercase;
+}
+.evidence section {
+  background: none;
+  border: 0;
+  border-radius: 0;
+  border-top: 1px dashed #555749;
+  padding: 14px 0;
+  overflow-wrap: anywhere;
+}
+.evidence section > div:first-child {
+  color: var(--acid);
+  font: 19px Anton;
+  letter-spacing: 0.04em;
+  margin-bottom: 14px;
+}
+.evidence .text-tee {
+  color: #a4deed;
+}
+.evidence button {
+  color: var(--paper);
+  padding-inline: 16px;
+}
+.receipt .grid button {
+  background: #161713;
+  color: #cbcabf;
+  border-color: transparent;
+}
+.receipt .grid :is(.bg-short-dim, .bg-long-dim, .bg-pot-dim) {
+  background: #272917;
+  color: var(--acid);
+  border-color: var(--acid);
+}
+.receipt .grid {
+  background: none;
+  padding: 0;
+  border: 0;
+}
+.receipt .download {
+  padding: 0 14px;
+  font: bold 13px monospace;
+  color: var(--paper);
+  border: 1px solid #777767;
+}
+.receipt [data-testid="rematch-btn"] {
+  font: 24px Anton;
+  letter-spacing: 0.035em;
+  box-shadow: 0 3px #8c981c;
+}
+.receipt .origin {
+  color: #bec09e;
+  margin: 10px auto;
+}
+.receipt .hands {
+  font: 12px/1.8 monospace;
+}
+.hands > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 3px;
+}
+.hands b {
+  color: #e2decb;
+}
+.standard .win h2 {
+  font-size: clamp(32px, 4.4vw, 56px);
+  margin-bottom: 10px;
+  text-wrap: balance;
+}
+.standard .win p:not(.origin) {
+  font: 15px/1.3 system-ui;
+  color: #c9c9bf;
+}
+.standard .score strong,
+.split .score div + div strong {
+  color: var(--paper);
+}
+.standard.won .score div + div strong {
+  color: var(--acid);
+}
+.receipt .score .negative strong,
+.lost .kicker {
+  color: var(--red);
+}
+.lost > div {
+  background: linear-gradient(105deg, #2a1210, #090a08 55%);
+}
+.receipt:not(.jackpot) .win:before,
+.receipt:not(.jackpot) .win:after {
+  display: none;
+}
+.receipt.won .score div + div {
+  animation: stamp 0.55s 0.32s both;
+}
+@media (max-width: 760px) {
+  .clay {
+    width: 28px;
+    height: 31px;
+  }
+  .intel,
+  .counter {
+    font-size: 11px;
+    gap: 2px;
+    flex-direction: column;
+    padding: 7px 4px;
+  }
+  .counter {
+    padding-right: 60px;
+  }
+  .counter b {
+    position: absolute;
+    right: 7px;
+  }
+  .counter strong {
+    font-size: 19px;
+  }
+  [data-testid="opponent-direction-card"] span.absolute {
+    font-size: 6px;
+  }
+  .room .dock button {
+    min-height: 44px;
+  }
+  .room .dock [data-testid="btn-scan"] {
+    font-size: 13px;
+  }
+  .receipt .download {
+    font-size: 11px;
+    padding: 0 8px;
+  }
+  .receipt .hands {
+    font-size: 10px;
+  }
+  .receipt .win img {
+    width: min(27vh, 62vw);
+  }
+  .standard .win img {
+    width: min(22vh, 55vw);
+  }
+  .receipt .win .kicker {
+    font-size: 10px;
+  }
+  .receipt .win .origin {
+    font-size: 10px;
+  }
+  .receipt .win .score {
+    margin: 12px auto;
+    padding: 9px 0;
+  }
+  .receipt .win .score strong {
+    font-size: 34px;
+  }
+  .receipt [data-testid="rematch-btn"] {
+    font-size: 20px;
+  }
+  .receipt .win p:not(.origin) {
+    font-size: 13px;
+  }
+  .waiting > div {
+    padding: 12px;
+  }
+  .waiting p {
+    font-size: 15px;
+  }
+  .bluff img {
+    animation-name: riseMobile;
+  }
+  @keyframes riseMobile {
+    from {
+      opacity: 0;
+      transform: translate(40px, 82px) scale(0.4);
+    }
+    40% {
+      transform: translate(28px, 26px) scale(1.6) rotate(-12deg);
+    }
+  }
+}
+@media (max-height: 710px) {
+  .arena {
+    min-height: 0;
+  }
+  .arena:has(.table-play:not([inert])) {
+    min-height: 560px;
+  }
+  .board > div:nth-child(2) {
+    min-height: 115px;
+  }
+  .receipt .win img {
+    max-height: 24vh;
+    object-fit: contain;
+  }
+  .receipt .win h2 {
+    font-size: 32px;
+  }
+  .receipt .win .kicker {
+    margin: 6px auto;
+  }
+}
+.fault {
+  flex-shrink: 0;
+  gap: 14px;
+}
+.receipt > div {
+  position: relative;
+}
+.collect {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 3;
+}
+.collect i {
+  position: absolute;
+  top: 16%;
+  width: 34px;
+  height: 34px;
+  background: #1e210a;
+  border: 4px dashed var(--acid);
+  border-radius: 50%;
+  color: var(--acid);
+  font: 21px/26px Georgia;
+  opacity: 0;
+  animation: collect 0.72s ease-in both;
+}
+@keyframes collect {
+  0% {
+    transform: translateY(-80px) rotateX(80deg);
+  }
+  20%,
+  60% {
+    opacity: 1;
+  }
+  100% {
+    transform: translateY(300px) rotateX(360deg) rotate(200deg);
+    opacity: 0;
+  }
+}
+[data-testid="opponent-card"] .card-bevel .font-display {
+  font-size: 18px;
+}
+.receipt .score div + div strong {
+  animation: none;
+}
+.mast button {
+  min-width: 44px;
+  min-height: 44px;
+}
+.receipt .grid button[aria-pressed="true"] {
+  color: var(--acid);
+  border-color: var(--acid);
+  background: #272917;
+}
+@media (max-width: 760px) {
+  .arena .table-play > section:first-child > div:first-child > div:first-child {
+    width: 48px;
+  }
+  .table-play > section:first-child {
+    gap: 5px;
+  }
+  [data-testid="opponent-stack"] {
+    font-size: 15px;
+  }
+  .dock [data-testid="btn-scan"]:disabled {
+    font-size: 12px;
+  }
+  .receipt .win img {
+    width: min(29vh, 60vw);
+  }
+  .standard .win img {
+    width: min(21vh, 49vw);
+  }
+}
+.room:has(.fault) .poster {
+  padding-block: 6px 14px;
+}
+.room:has(.fault) .lobby footer {
+  padding-block: 9px;
+}
+@media (max-width: 760px) {
+  .room:has(.fault) .poster img {
+    width: min(68vw, 27vh);
+  }
+}
+@media (min-width: 761px) {
+  .room:has(.fault) .poster img {
+    width: min(52%, 72vh);
+  }
+}
+/* Keep the dealing and fracture overshoot inside the table on small screens. */
+.arena {
+  overflow-x: clip;
+}

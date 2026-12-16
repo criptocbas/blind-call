@@ -84,8 +84,6 @@ export function App() {
   const tickLoopRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const pollLoopRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const showdownFiredRef = useRef(false);
-  const liquidatedAlertedRef = useRef(false);
-  const scannedAlertedRef = useRef(false);
   const lastPotRef = useRef(0);
   const settlingStartRef = useRef(0);
   const pickSideRef = useRef<PositionSide>(SIDE_LONG);
@@ -263,7 +261,7 @@ export function App() {
 
     sessionRef.current = sess;
     setAttested(sessionA.attested);
-    setWalletChips(Math.round(funded.initialChips / CHIP_UNIT));
+    setWalletChips(funded.initialChips / CHIP_UNIT);
     return sess;
   }, []);
 
@@ -283,14 +281,9 @@ export function App() {
         );
         updateTableState(settledTable);
         setSettlement(proof);
-        setWalletChips(Math.round(proof.balAAfter / CHIP_UNIT));
+        setWalletChips(proof.balAAfter / CHIP_UNIT);
         setHandsCompleted((n) => n + 1);
         setStage("finished");
-        if (settledTable.winnerSeat === 0) {
-          soundEngine.potVictory();
-        } else {
-          soundEngine.cardSnap();
-        }
       } catch (err) {
         setSettlementError(
           err instanceof Error
@@ -316,10 +309,9 @@ export function App() {
       );
       updateTableState(settledTable);
       setSettlement(proof);
-      setWalletChips(Math.round(proof.balAAfter / CHIP_UNIT));
+      setWalletChips(proof.balAAfter / CHIP_UNIT);
       setHandsCompleted((n) => n + 1);
       setStage("finished");
-      if (settledTable.winnerSeat === 0) soundEngine.potVictory();
     } catch (err) {
       setSettlementError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -329,6 +321,7 @@ export function App() {
 
   const startHand = useCallback(
     async (modeOverride?: GameMode) => {
+      soundEngine.cardSnap();
       const activeMode = modeOverride ?? gameMode;
       const isTurboOnchain = activeMode !== "live";
       const isGuidedDemo = activeMode === "guided_ghost";
@@ -345,8 +338,6 @@ export function App() {
       lastPotRef.current = 0;
       ticksRef.current = [];
       showdownFiredRef.current = false;
-      liquidatedAlertedRef.current = false;
-      scannedAlertedRef.current = false;
       telemetryAccRef.current = {
         confirmed: 0,
         failed: 0,
@@ -407,7 +398,6 @@ export function App() {
 
         setStage("sealing");
         setStatusText("Pick your hidden position — 5s Sealing Clock Active!");
-        soundEngine.cardSnap();
 
         // Start authenticated In-Browser Onchain Bot (Seat B)
         sess.bot.start(
@@ -455,20 +445,11 @@ export function App() {
             const seat = await sess.clientA.fetchSeatSecret(bundle.seatAPda);
             if (seat) {
               setMySeat(seat);
-              if (seat.liquidated && !liquidatedAlertedRef.current) {
-                liquidatedAlertedRef.current = true;
-                soundEngine.silentLiquidationCrack();
-              }
             }
 
             if (curTable.aScannedBAtMs > 0) {
               const intel = await sess.clientA.fetchScanIntel(bundle.scanBPda).catch(() => null);
               if (intel) setRivalScan(intel);
-            }
-
-            if (curTable.bScannedAAtMs > 0 && !scannedAlertedRef.current) {
-              scannedAlertedRef.current = true;
-              soundEngine.counterScanHeartbeat();
             }
 
             if (curTable.phase === "street1" || curTable.phase === "street2") {
@@ -732,9 +713,31 @@ export function App() {
   }, [table, nowMs]);
 
   const counterScanRemainingMs = useMemo(() => {
-    if (!table || table.bScannedAAtMs <= 0 || mySeat?.flipUsed || mySeat?.liquidated) return 0;
-    return Math.max(0, COUNTER_FLIP_WINDOW_MS - (nowMs - table.bScannedAAtMs));
-  }, [table, mySeat, nowMs]);
+    if (stage !== "live" || !table || table.bScannedAAtMs <= 0 || mySeat?.flipUsed || mySeat?.liquidated)
+      return 0;
+    return Math.min(
+      remainingMs,
+      Math.max(0, COUNTER_FLIP_WINDOW_MS - Math.max(0, nowMs - table.bScannedAAtMs)),
+    );
+  }, [stage, table, mySeat, nowMs, remainingMs]);
+
+  const finalSeconds = stage === "live" && remainingMs <= 5000 ? Math.ceil(remainingMs / 1000) : 0;
+  const alarmBeat = Math.ceil(counterScanRemainingMs / 500);
+  useEffect(() => {
+    if (alarmBeat) soundEngine.counterScanHeartbeat();
+  }, [alarmBeat]);
+  useEffect(() => {
+    if (finalSeconds) soundEngine.liqProximityTick();
+  }, [finalSeconds]);
+  const ghostActive = stage === "live" && !!mySeat?.liquidated;
+  useEffect(() => {
+    if (ghostActive) soundEngine.silentLiquidationCrack();
+  }, [ghostActive]);
+  const victory = stage === "finished" && table?.winnerSeat === 0;
+  useEffect(() => {
+    if (victory) soundEngine.potVictory();
+    else if (stage === "sealing" || stage === "finished" || stage === "settling") soundEngine.cardSnap();
+  }, [stage, victory]);
 
   const settlingElapsedSec = useMemo(() => {
     if (stage !== "settling" || settlingStartRef.current <= 0) return 0;
@@ -842,19 +845,23 @@ export function App() {
             type="button"
             onClick={() => {
               soundEngine.muted = !muted;
+              if (muted) soundEngine.cardSnap();
               setMuted(!muted);
             }}
             className="px-2 py-1 sm:py-1.5 rounded bg-obsidian border border-steel text-[10px] sm:text-xs font-mono text-ink-secondary hover:text-ink-primary cursor-pointer"
           >
-            {muted ? "MUTE" : "SFX"}
+            {muted ? "MUTED" : "SFX"}
           </button>
         </div>
       </header>
 
       {/* ERROR BANNER */}
       {errorMsg && (
-        <div className="px-4 py-1.5 bg-short-dim border-b border-short text-short font-mono text-xs flex items-center justify-between">
-          <span className="truncate">{errorMsg}</span>
+        <div
+          role="alert"
+          className="fault px-4 py-1.5 bg-short-dim border-b border-short text-short font-mono text-xs flex items-center justify-between"
+        >
+          <span>{errorMsg}</span>
           <button
             type="button"
             onClick={() => setErrorMsg(null)}
@@ -873,7 +880,12 @@ export function App() {
             tableSlamKey % 2 ? "animate-table-slam" : tableSlamKey ? "slam-again" : ""
           }`}
         >
-          <div className="table-play" inert={stage !== "live" && stage !== "sealing"}>
+          <div
+            className="table-play"
+            data-stage={stage}
+            data-final={finalSeconds > 0}
+            inert={stage !== "live" && stage !== "sealing"}
+          >
             {/* OPPONENT SEAT RAIL */}
             <OpponentSeatRail
               sealed={Boolean(table?.bSealed)}
@@ -919,6 +931,7 @@ export function App() {
                     className={`font-display text-2xl sm:text-3xl font-extrabold leading-none ${
                       remainingMs > 0 && remainingMs <= 5_000 ? "text-danger" : "text-ink-primary"
                     }`}
+                    key={finalSeconds}
                     data-testid="hand-clock"
                   >
                     00:{(remainingMs / 1000).toFixed(1).padStart(4, "0")}
@@ -927,6 +940,9 @@ export function App() {
               </div>
 
               <div className="flex-1 min-h-[175px] relative">
+                {finalSeconds > 0 && (
+                  <div className="fuse" style={{ transform: "scaleX(" + remainingMs / 5000 + ")" }} />
+                )}
                 <LiveChartCanvas
                   ticksRef={ticksRef}
                   entryPriceUsd={mySeat && mySeat.entryPriceE8 > 0 ? mySeat.entryPriceE8 / 1e8 : null}
@@ -935,19 +951,19 @@ export function App() {
                   liquidated={Boolean(mySeat?.liquidated)}
                   gameMode={gameMode}
                 />
-
-                {/* COUNTER-SCAN 3s TRAP BANNER */}
-                {counterScanRemainingMs > 0 && (
-                  <div
-                    data-testid="counter-scan-banner"
-                    className="absolute top-2.5 left-1/2 -translate-x-1/2 px-3.5 py-1.5 rounded-lg bg-danger/95 text-ink-primary font-display tracking-wider uppercase text-sm sm:text-lg shadow-2xl animate-pulse whitespace-nowrap z-10"
-                  >
-                    ⚠ EYES ON YOUR HAND — SLAM FLIP ({(counterScanRemainingMs / 1000).toFixed(1)}s)
-                  </div>
-                )}
               </div>
             </div>
 
+            {counterScanRemainingMs > 0 ? (
+              <div className="counter" data-testid="counter-scan-banner">
+                <strong>VEX-09 SCANNED YOU</strong>
+                <span>Flip to make their read stale</span>
+                <b>{(counterScanRemainingMs / 1000).toFixed(1)}s</b>
+                <i
+                  style={{ transform: "scaleX(" + counterScanRemainingMs / COUNTER_FLIP_WINDOW_MS + ")" }}
+                />
+              </div>
+            ) : null}
             {stage === "live" && mySeat?.liquidated ? (
               <div className="bluff" role="status" data-testid="ghost-banner">
                 <img src="/ghost.webp" alt="" />
@@ -965,6 +981,22 @@ export function App() {
                             : "VEX-09 can’t see it. Raise to bluff a fold."}
                   </p>
                 </div>
+              </div>
+            ) : counterScanRemainingMs > 0 ? null : stage === "live" &&
+              (rivalScan?.scanned || mySeat?.counterFlipped || table?.bScannedAAtMs) ? (
+              <div className="intel" role="status">
+                {mySeat?.counterFlipped ? (
+                  <b>COUNTER-FLIP · THEIR READ IS STALE</b>
+                ) : (
+                  !!table?.bScannedAAtMs && <b>VEX-09 SAW YOUR DIRECTION ONLY</b>
+                )}
+                {rivalScan?.scanned && (
+                  <span>
+                    Scan · {rivalScan.revealedSide === 1 ? "LONG" : "SHORT"}{" "}
+                    {Math.max(0, Math.floor((nowMs - rivalScan.scannedAtMs) / 1000))}s ago · Leverage
+                    hidden · May be stale
+                  </span>
+                )}
               </div>
             ) : gameMode === "guided_ghost" && (stage === "live" || stage === "sealing") ? (
               <div className="tip">
@@ -1110,7 +1142,7 @@ export function App() {
                     onClick={handleScan}
                     className="py-2.5 px-1 rounded-lg bg-tee-dim border border-tee/50 text-tee font-mono text-[10px] sm:text-xs font-bold disabled:opacity-30 hover:bg-tee/20 cursor-pointer transition"
                   >
-                    SCAN $5
+                    {table?.aScannedBAtMs ? "SCANNED" : "SCAN $5"}
                   </button>
 
                   <button
@@ -1124,7 +1156,7 @@ export function App() {
                         : "bg-chassis border-steel text-ink-primary hover:border-pot"
                     }`}
                   >
-                    {mySeat?.flipUsed ? "FLIPPED" : "FLIP"}
+                    {mySeat?.flipUsed ? "FLIPPED" : counterScanRemainingMs > 0 ? "FLIP!" : "FLIP"}
                   </button>
 
                   <button
@@ -1187,11 +1219,21 @@ export function App() {
                     </p>
                   </>
                 ) : (
-                  table?.outcomeCode === "ghostPot" && table.winnerSeat === 0 && <h2>VEX-09 FOLDED</h2>
+                  <div className="muck">
+                    <div aria-hidden="true">
+                      <i>♠</i>
+                      <i>♠</i>
+                    </div>
+                    <h2>
+                      {table && ["ghostPot", "foldWin", "autoFoldTimeout"].includes(table.outcomeCode)
+                        ? table.winnerSeat === 0
+                          ? "VEX-09 FOLDED"
+                          : "HAND FOLDED"
+                        : "SHOWDOWN"}
+                    </h2>
+                  </div>
                 )}
-                {!settlementError && (
-                  <div className="h-8 w-8 mx-auto rounded-full border-2 border-tee border-t-transparent animate-spin" />
-                )}
+                {!settlementError && <div className="shuffle" aria-hidden="true" />}
                 <div className="font-display text-2xl uppercase tracking-wider text-ink-primary">
                   {stage === "settling"
                     ? settlementError
@@ -1237,8 +1279,10 @@ export function App() {
               table={table}
               settlement={settlement}
               gameMode={gameMode}
-              onChangeMode={setGameMode}
-              onRematch={() => void startHand()}
+              onRematch={(mode) => {
+                setGameMode(mode);
+                void startHand(mode);
+              }}
               onOpenProof={() => setProofOpen(true)}
             />
           )}
