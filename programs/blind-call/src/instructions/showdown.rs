@@ -111,6 +111,8 @@ pub fn handle_showdown(ctx: Context<Showdown>) -> Result<()> {
         &ctx.accounts.price_feed,
         pyth_info.as_ref(),
         table.last_price_e8,
+        table.last_tick_at_ms,
+        table.phase_ends_at_ms,
         now_secs,
     )?;
 

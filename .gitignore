@@ -11,6 +11,7 @@ dist/
 .vite/
 .turbo/
 *.log
+*.tsbuildinfo
 
 # Env & Local Secrets / Keypairs (NEVER commit any keypair!)
 .env

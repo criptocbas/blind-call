@@ -150,8 +150,11 @@ pub fn handle_create_table(
     table.phase_ends_at_ms = 0;
     table.start_price_e8 = initial_price_e8.max(0);
     table.last_price_e8 = initial_price_e8.max(0);
+    table.last_tick_at_ms = 0;
     table.is_turbo_replay = is_turbo_replay;
     table.is_bot_table = is_bot_table;
+    table.perms_ready_a = false;
+    table.perms_ready_b = false;
     table.a_scanned_b_at_ms = 0;
     table.b_scanned_a_at_ms = 0;
     table.a_sealed = false;

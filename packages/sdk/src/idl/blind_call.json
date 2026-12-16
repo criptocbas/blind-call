@@ -721,7 +721,8 @@
       ],
       "accounts": [
         {
-          "name": "table"
+          "name": "table",
+          "writable": true
         },
         {
           "name": "seat_secret",
@@ -733,22 +734,26 @@
         },
         {
           "name": "seat_permission",
-          "writable": true
+          "writable": true,
+          "optional": true
         },
         {
           "name": "scan_permission",
-          "writable": true
+          "writable": true,
+          "optional": true
         },
         {
           "name": "ephemeral_vault",
-          "writable": true
+          "writable": true,
+          "optional": true
         },
         {
-          "name": "magic_program"
+          "name": "magic_program",
+          "optional": true
         },
         {
           "name": "permission_program",
-          "address": "ACLseoPoyC3cBqoUtkbjZ4aDrkurZW86v19pXz2XQnp1"
+          "optional": true
         }
       ],
       "args": [
@@ -1982,6 +1987,9 @@
             "name": "WaitingForPlayerB"
           },
           {
+            "name": "Preparing"
+          },
+          {
             "name": "Sealing"
           },
           {
@@ -2270,11 +2278,23 @@
             "type": "i64"
           },
           {
+            "name": "last_tick_at_ms",
+            "type": "i64"
+          },
+          {
             "name": "is_turbo_replay",
             "type": "bool"
           },
           {
             "name": "is_bot_table",
+            "type": "bool"
+          },
+          {
+            "name": "perms_ready_a",
+            "type": "bool"
+          },
+          {
+            "name": "perms_ready_b",
             "type": "bool"
           },
           {

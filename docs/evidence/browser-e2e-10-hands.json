@@ -1,0 +1,213 @@
+{
+  "executedAt": "2026-12-16T03:24:32.726Z",
+  "environment": {
+    "url": "http://127.0.0.1:4173",
+    "cluster": "solana-devnet",
+    "teeEndpoint": "https://devnet-tee.magicblock.app",
+    "browser": "Chromium Headless (Playwright)",
+    "manualIntervention": false,
+    "walletPopupsDuringGameplay": 0
+  },
+  "summary": {
+    "consecutiveHandsCompleted": 10,
+    "totalDurationMs": 412899,
+    "uncaughtPageErrors": 0,
+    "consoleErrorsCount": 2,
+    "turboHands": 5,
+    "livePythHands": 5,
+    "longPicks": 5,
+    "shortPicks": 5,
+    "leveragesUsed": [
+      50,
+      250,
+      1000
+    ],
+    "scansExecuted": 6,
+    "flipsExecuted": 5,
+    "raisesExecuted": 9,
+    "callsExecuted": 9,
+    "foldsExecuted": 1,
+    "silentLiquidationsSeen": 3,
+    "l1SettlementLinksVerified": 10
+  },
+  "screenshots": [
+    "docs/evidence/screenshots/01-landing.png",
+    "docs/evidence/screenshots/02-sealing.png",
+    "docs/evidence/screenshots/03-live-hand-turbo.png",
+    "docs/evidence/screenshots/04-live-hand-pyth.png",
+    "docs/evidence/screenshots/05-proof-drawer.png",
+    "docs/evidence/screenshots/06-showdown-modal.png"
+  ],
+  "hands": [
+    {
+      "hand": 1,
+      "mode": "TURBO_VOL_REPLAY",
+      "pickSide": "long",
+      "leverage": 1000,
+      "prepMs": 10539,
+      "totalHandMs": 52226,
+      "actionsTaken": [
+        "SCAN",
+        "RAISE",
+        "CALL"
+      ],
+      "sawSilentLiquidation": true,
+      "opponentRevealedAfterScan": "▲ LONG · ??X",
+      "solscanUrl": "https://solscan.io/tx/4ZFGZyBtGd6c3GUooccAokQqsqLVjhm3KkQ4FiP3ZMHnyFfw9Rncgc9ipmNia69nEtT36ZKQYQfnHoGeTq4jbBHi?cluster=devnet",
+      "modalSummary": "exposedGhostOUT-PLAYEDPayout settled on Solana L1 via Automatic Magic ActionYOU (SEAT A)+$50 RETURNEDPnL: -100.0%BOT (SEAT B)+$150 RETURNEDP"
+    },
+    {
+      "hand": 2,
+      "mode": "LIVE_PYTH_SOL_USD",
+      "pickSide": "short",
+      "leverage": 250,
+      "prepMs": 5898,
+      "totalHandMs": 41814,
+      "actionsTaken": [
+        "SCAN",
+        "FLIP",
+        "RAISE",
+        "CALL"
+      ],
+      "sawSilentLiquidation": false,
+      "opponentRevealedAfterScan": "▲ LONG · ??X",
+      "solscanUrl": "https://solscan.io/tx/5KeWGgS37ePeKgRg3zWFukw6gRvpfoBkAeDxkvyLTPZKaobqdQnvLxeq67NeNS6WJk1GFDnTJ9FHNUmzpMKtRSHp?cluster=devnet",
+      "modalSummary": "deadReadScanOUT-PLAYEDPayout settled on Solana L1 via Automatic Magic ActionYOU (SEAT A)+$50 RETURNEDPnL: 8.6%BOT (SEAT B)+$150 RETURNEDPnL:"
+    },
+    {
+      "hand": 3,
+      "mode": "TURBO_VOL_REPLAY",
+      "pickSide": "short",
+      "leverage": 1000,
+      "prepMs": 5395,
+      "totalHandMs": 42919,
+      "actionsTaken": [
+        "RAISE",
+        "CALL"
+      ],
+      "sawSilentLiquidation": true,
+      "opponentRevealedAfterScan": null,
+      "solscanUrl": "https://solscan.io/tx/4xkczog6K9pk1s8mYwVtuffN78XCr7YsWTwKjYabVkMhF9da4VKsNzHXUEXtUDas7mE3pbfowPPSXugjwa2XphBB?cluster=devnet",
+      "modalSummary": "exposedGhostOUT-PLAYEDPayout settled on Solana L1 via Automatic Magic ActionYOU (SEAT A)+$55 RETURNEDPnL: -100.0%BOT (SEAT B)+$145 RETURNEDP"
+    },
+    {
+      "hand": 4,
+      "mode": "LIVE_PYTH_SOL_USD",
+      "pickSide": "long",
+      "leverage": 50,
+      "prepMs": 5910,
+      "totalHandMs": 42672,
+      "actionsTaken": [
+        "SCAN",
+        "RAISE",
+        "CALL"
+      ],
+      "sawSilentLiquidation": false,
+      "opponentRevealedAfterScan": "▲ LONG · ??X",
+      "solscanUrl": "https://solscan.io/tx/5A4xz7pmeqpcN5idoR7Th8Y5aMmAce4aXwj2ghYPaMTbKV8mLvVyuq9Srag7K4zgaavStZYbgDRyXsNgj7jtxkBh?cluster=devnet",
+      "modalSummary": "deadReadScanPOT TAKENPayout settled on Solana L1 via Automatic Magic ActionYOU (SEAT A)+$160 RETURNEDPnL: -4.8%BOT (SEAT B)+$40 RETURNEDPnL:"
+    },
+    {
+      "hand": 5,
+      "mode": "TURBO_VOL_REPLAY",
+      "pickSide": "long",
+      "leverage": 1000,
+      "prepMs": 5904,
+      "totalHandMs": 41614,
+      "actionsTaken": [
+        "FLIP",
+        "RAISE",
+        "CALL"
+      ],
+      "sawSilentLiquidation": true,
+      "opponentRevealedAfterScan": null,
+      "solscanUrl": "https://solscan.io/tx/U4oheNivWw3YKe2C8vRUuQKaLzLKSCsmtT1n1UPwQgCCv1Ky4a5bZYhAxEBqBnpXWDTFDuGk2zy8aWFtpLReYQG?cluster=devnet",
+      "modalSummary": "splitPotTieSPLIT POTPayout settled on Solana L1 via Automatic Magic ActionYOU (SEAT A)+$103 RETURNEDPnL: -100.0%BOT (SEAT B)+$98 RETURNEDPnL"
+    },
+    {
+      "hand": 6,
+      "mode": "LIVE_PYTH_SOL_USD",
+      "pickSide": "short",
+      "leverage": 1000,
+      "prepMs": 6401,
+      "totalHandMs": 41655,
+      "actionsTaken": [
+        "SCAN",
+        "FLIP",
+        "CALL"
+      ],
+      "sawSilentLiquidation": false,
+      "opponentRevealedAfterScan": "▲ LONG · ??X",
+      "solscanUrl": "https://solscan.io/tx/3jXBhRCj9HxA7M7tVMfSLyv5iQrZFaTSiBBxSHTNoJiu732Zfcxj8v9ed1uMaCHQm669UHf5DMh3NBx46uge2tRM?cluster=devnet",
+      "modalSummary": "standardPnlWinPOT TAKENPayout settled on Solana L1 via Automatic Magic ActionYOU (SEAT A)+$130 RETURNEDPnL: 37.3%BOT (SEAT B)+$70 RETURNEDPn"
+    },
+    {
+      "hand": 7,
+      "mode": "TURBO_VOL_REPLAY",
+      "pickSide": "short",
+      "leverage": 250,
+      "prepMs": 5926,
+      "totalHandMs": 23055,
+      "actionsTaken": [
+        "RAISE",
+        "FOLD"
+      ],
+      "sawSilentLiquidation": false,
+      "opponentRevealedAfterScan": null,
+      "solscanUrl": "https://solscan.io/tx/3PD9eCiVGKd8hH4Tr6JBzk4jCeg1T71yTiJngrGLnmwJdyF2Y1avxYmEzZNodHDNfH2dyt28sK5y9QLScJ3pGonV?cluster=devnet",
+      "modalSummary": "ghostPotGHOST POTYou folded to a silently liquidated Ghost!YOU (SEAT A)+$70 RETURNEDPnL: 0.0%BOT (SEAT B)+$130 RETURNEDPnL: -100.0%● LIVE PY"
+    },
+    {
+      "hand": 8,
+      "mode": "LIVE_PYTH_SOL_USD",
+      "pickSide": "long",
+      "leverage": 250,
+      "prepMs": 5902,
+      "totalHandMs": 42707,
+      "actionsTaken": [
+        "SCAN",
+        "RAISE",
+        "CALL"
+      ],
+      "sawSilentLiquidation": false,
+      "opponentRevealedAfterScan": "▼ SHORT · ??X",
+      "solscanUrl": "https://solscan.io/tx/2Xw4Vn121ta8TLyRmn24G7KrZDj7DMAvv1S6Vs1eNLzryQita42bcFwJphxisZKbiASurSFB3cykMq47Vufx6yQ1?cluster=devnet",
+      "modalSummary": "counterFlipTrapOUT-PLAYEDPayout settled on Solana L1 via Automatic Magic ActionYOU (SEAT A)+$50 RETURNEDPnL: -17.7%BOT (SEAT B)+$150 RETURNE"
+    },
+    {
+      "hand": 9,
+      "mode": "TURBO_VOL_REPLAY",
+      "pickSide": "long",
+      "leverage": 50,
+      "prepMs": 6407,
+      "totalHandMs": 41416,
+      "actionsTaken": [
+        "FLIP",
+        "RAISE",
+        "CALL"
+      ],
+      "sawSilentLiquidation": false,
+      "opponentRevealedAfterScan": null,
+      "solscanUrl": "https://solscan.io/tx/4uUVcAMnidcZab2So2RjDM8eDQJiYGD3Rrd2qVWeLsDtHryV6hDHaFY83cqH6DC99CE7oaXb6JuSVwkgnJzsFkKu?cluster=devnet",
+      "modalSummary": "standardPnlWinPOT TAKENPayout settled on Solana L1 via Automatic Magic ActionYOU (SEAT A)+$150 RETURNEDPnL: -8.2%BOT (SEAT B)+$50 RETURNEDPn"
+    },
+    {
+      "hand": 10,
+      "mode": "LIVE_PYTH_SOL_USD",
+      "pickSide": "short",
+      "leverage": 50,
+      "prepMs": 5413,
+      "totalHandMs": 41233,
+      "actionsTaken": [
+        "SCAN",
+        "FLIP",
+        "RAISE",
+        "CALL"
+      ],
+      "sawSilentLiquidation": false,
+      "opponentRevealedAfterScan": "▼ SHORT · ??X",
+      "solscanUrl": "https://solscan.io/tx/WSCFf4xR6Emr4L6DBM8NJviUeSX9LqYVkw6PvR9Tq61Zo7NBpkJf5c6gvYh4muYamErs8QnffmtT73jyZw19utq?cluster=devnet",
+      "modalSummary": "counterFlipTrapOUT-PLAYEDPayout settled on Solana L1 via Automatic Magic ActionYOU (SEAT A)+$40 RETURNEDPnL: -2.7%BOT (SEAT B)+$160 RETURNED"
+    }
+  ]
+}

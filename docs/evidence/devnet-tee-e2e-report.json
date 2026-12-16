@@ -1,34 +1,49 @@
 {
-  "executedAt": "2026-12-16T02:35:32.713Z",
+  "executedAt": "2026-12-16T03:03:45.577Z",
   "cluster": "solana-devnet",
   "teeEndpoint": "https://devnet-tee.magicblock.app",
   "teeValidator": "MTEWGuqxUpYZGFJQcp8tLN7x5v9BSeoFHYWQQ3n3xzo",
   "programId": "3P9KAHk8wpwxy6sRS6HGH8WAmVpSFaHZNLCb3S5izb8h",
+  "assertionDriven": true,
   "hands": [
     {
-      "name": "Hand 1 — Live Pyth SOL/USD + Scan + 3s Counter-Flip + Showdown",
-      "tableId": "1797388540754",
-      "tablePda": "8gTeSG9FH3rEdzhXr3YUvRfRFBXc3kzc9NLvWcBpJwZz",
+      "name": "Hand 1 — Live Pyth Continuous Ticking + Scan + 3s Counter-Flip + Showdown",
+      "tableId": "1797390234212",
+      "tablePda": "B7snhkdnxg9FH8EvPAFqVu1P2CoJGDxCVutEyKRUVXGC",
       "isTurboReplay": false,
-      "initialPythUsd": 55.18900165,
+      "initialPythUsd": 55.62506839,
+      "preparingToSealingVerified": true,
       "isolationChecks": {
         "playerACanReadSeatA": true,
         "playerACanReadSeatB": false,
         "playerBCanReadSeatB": true,
         "playerBCanReadSeatA": false,
         "unauthPublicCanReadSeatA": false,
-        "unauthPublicCanReadSeatB": false
+        "unauthPublicCanReadSeatB": false,
+        "denialReasons": {
+          "pAB": "tee_null_redacted",
+          "pBA": "tee_null_redacted",
+          "pubA": "tee_null_redacted"
+        }
       },
       "scanAndCounterFlip": {
-        "scanIntelRevealedSideBeforeFlip": 1,
-        "scanIntelRevealedSideAfterFlip": 1,
-        "seatBNewSideAfterFlip": -1,
-        "seatBCounterFlippedFlag": true,
-        "seatBRemainedHiddenFromA": true,
-        "scanBRemainedHiddenFromPublic": true
+        "scanIntelBefore": 1,
+        "scanIntelAfter": 1,
+        "seatBNewSide": -1,
+        "counterFlipped": true,
+        "seatBStillHiddenFromA": true
+      },
+      "continuousLiveTicks": {
+        "ticksSent": 9,
+        "ticksFailed": 0,
+        "avgLatencyMs": 720
       },
       "settlement": {
-        "settledVia": "magic_action"
+        "settledVia": "magic_action",
+        "l1SettlementSig": "2jV3JMaL3rD6q9otK2DfpsnKALBniL3uVNPC7Su9VkrzXQo1Ht6GXTe9BCfMY1LeydEHMARjsV7heNPpA9mxDuZn",
+        "l1SettlementSlot": 533561416,
+        "l1SettlementBlockTime": 1797390280,
+        "settlementDurationMs": 5369
       },
       "finalTable": {
         "winnerSeat": 0,
@@ -51,132 +66,184 @@
         {
           "step": "create_table",
           "layer": "L1",
-          "sig": "9DmjR6882g7yYofawG42EULqo7arrLCVNyzbXXgiAn9TK4bLgTskzxRnH5w4GJECQVKzbV7zAcurGZHrePXdfWV"
+          "sig": "2XginttZ9BAWpN7scVLGWaxuPaSiniXX9SG5mq6hdwtUSHgkK7ZfDhiadDxcusqoNRnWHDnPQTheUiw7oi2AhLWR"
         },
         {
           "step": "join_table",
           "layer": "L1",
-          "sig": "3zQHSv9VCU3Tp64qnkSHFKHP2KgrL39X4oy7CZ2MAuVovMeCU3y4ev3EBvBrr9wdAkjXafvRPDQxfzmC6U1Sorr8"
+          "sig": "4bapV7P1Rb4yQqjKLRJ7EEkapWvLYgkxRJpAJgVqe2tb9Ys7BndaBsqfVvB4k2KnyQceybJUATNiYdcZDBViY8MS"
         },
         {
           "step": "delegate_Table",
           "layer": "L1",
-          "sig": "2qyruLK6PutRFZrkvUoWZrb4yjAZVwJ1rXEy3kyGsj83dnP2i7HSdp8ZKhoimvP4ZTDbeVSudwaZZg2Htu9TQ4ym"
+          "sig": "63khR8K1KTa2m6iym6pXZE77EDBz8foJk5oi2xbYRppboW36Gohz9VmsfjBV7KdZGfAdyuyJfstoN2YttnC4oTZe"
         },
         {
           "step": "delegate_SeatSecretA",
           "layer": "L1",
-          "sig": "59UN2TtZ5jAH9MNiLaBYKhZ1WiHPutk7mS531x9c2HwRizbMN8dPPFsFrVfAeNRmeizVpAFNUY61WmykT7MBMkQC"
+          "sig": "5dvZbDjWRMEFGA8wtyuyNYrFXjAzRFArjheeAxJs6Zm2VmzSZFpQLtfGLv3W7heEdg9BSLhDatxMYNAxCFGDrB9G"
         },
         {
           "step": "delegate_SeatSecretB",
           "layer": "L1",
-          "sig": "5CX4sEJ3A7KB5s5M1JCGJb8dQXQQmrMRKFgPnS1zE6h4bb93Ji6P1qzJqqxHzg19FwCAGhkGrrmTQeuJQoK3MaJD"
+          "sig": "5rfbJU6TwAy9Rce9qRrFMcBUH1KTjfRtiivc7XbQh8fjfL7UqvykFNqPuN8oVeRWuBE7x3pN2Z5qCXVpjvbTuRsQ"
         },
         {
           "step": "delegate_ScanIntelA",
           "layer": "L1",
-          "sig": "5K9HM7JxgtsrWhRk8siYKLq1hkDU5fsaKbxnBPRoNAvker8rxdJwQPvb8tFFG3JLXA6e3BQzmMFs7JufeTarf4P3"
+          "sig": "xcvwo8trTWH8XjEUHqv72HWa9dEnZpw1HevYiMGgvg4wbK2MLYnA5tRf4HZdCMHgXhVBWiZpN663rUrMDVP4WH3"
         },
         {
           "step": "delegate_ScanIntelB",
           "layer": "L1",
-          "sig": "64XY7vbkWv7XYnquxP8Z9u561F6hP5ao4tA8b6z4tU2zqLtNNQVHfGSdJPTyq3SJcQjLXGUs4XCEpdQ1ZK1aoFBE"
+          "sig": "2benfFDde6yZHK9LEGnh5aDrEdKW8LnpjTuY6kBnDVSBKAegcXUPDJYFW81gyh3y6bWt6KWQdcqFkX51YF5PezQY"
         },
         {
           "step": "delegate_PriceFeed",
           "layer": "L1",
-          "sig": "2qTmW3vBxWENcYF82rHcioZCBhmHGuT2yCSwZgPpv6ujotHeERj3o8qBC1w2yVzTqV4gemLyCsWLEa6oRmrNnNPa"
+          "sig": "42DGVgCqp5vqz7gadwTYofRSWVHdb552S6eufuNQ94EN8BCAQe6ndRzvn8WtbWic6jhUWgFJiWVmKxuw7SaqBeV6"
         },
         {
           "step": "init_seat_permissions_A",
           "layer": "TEE",
-          "sig": "fYn3g29gc1JWbvUXD4KoysGXpWRVVPggebya7p34TuP2sHSNnBtrExXg1FZsDF7VdHLkWHmTsym2pw7Lcv8527R",
-          "ms": 578
+          "sig": "3X4XqoMitY1LBVDoPatybNA8UsWa1QZy7fbHz9R2ZQ6LcBqACy8YgVe589PD8AFLEB2a4H4ewt5oMAMHkJSa5uMf",
+          "ms": 1593
         },
         {
           "step": "init_seat_permissions_B",
           "layer": "TEE",
-          "sig": "496U1EZUxipC1VZLrZL5Tq39q6qEGKJzMKDPMcaPkMSCvzVVzJGDZ2GaFDkf8km9QEqoky9ZGBSLVKEF52HNZm29",
-          "ms": 645
+          "sig": "31YrEWKVY5GJogZSyXCE9iLmib4xYUQs2uJtN6NHp1Frf8pxLPLL4RxURbfNsYevQzK9E1bisuAnc9Y5TY5iGdN7",
+          "ms": 917
         },
         {
           "step": "seal_hand_A",
           "layer": "TEE",
-          "sig": "5oiSBRoQHmyVcuaJq1qYr7Bbezh97vqwq9uMN6WfEhPBha8MFANP4Us4j7aaJ2WRkUwBjTyHRKX5ymuR5XPv7jac",
-          "ms": 532
+          "sig": "rd9eFhibQR6eCnu5khDTUUBsAjrjT6cTngoFzf3g1CLUntqnFPx6zUVj9jAcVyL8Ed6NrNR6cd1sP9xEXNsHUC1",
+          "ms": 563
         },
         {
           "step": "seal_hand_B",
           "layer": "TEE",
-          "sig": "33orynUeJ8B8CTzvspUBPKfxjPqqkwoiDwPZ5w1SKEzCM6DJHMspSjQVDB3EHmgCUqQy4nLgpFQcuNtA4FGNaCH8",
-          "ms": 624
-        },
-        {
-          "step": "tick_market_live_1",
-          "layer": "TEE",
-          "sig": "5uxhiJGZY4obB3LK261twSMGqVmuK8GXEGwWanmmv7o8yQn7HPgFDgcw8bKiWKDCZSDpr3GQfk6fWUC8zyvo9SWn",
-          "ms": 359
+          "sig": "2AkbhpGdNKyFicjLimgyQkJUMERMxwRFWAAHZAwJRpQaPbPY4YDzjFKhrvwRh9mZGcVeYjyQ6t77B73mt9HrEds7",
+          "ms": 561
         },
         {
           "step": "scan_opponent_A_on_B",
           "layer": "TEE",
-          "sig": "4cK44GTPod4XeAMQ2QX9NzxAKGHpy8VTTXRb67DA2km4snqNqcW5eA2tjxM3zRPPEvp1j5nZM5uqaSYsJTL1a2q2",
-          "ms": 238
+          "sig": "65VcDWgF3VwEsFg8fss9YTgztoBDbnifwsUfogwrvMAqFzjbqmqWemCownVzmPvDsTd2uUDAfgzwPtFgu5PaUcqu",
+          "ms": 2727
         },
         {
           "step": "counter_flip_B",
           "layer": "TEE",
-          "sig": "mSA9DoCD2MW8Shge2zKf3PojR5q3wK3XB4x2Cf3XWbwcNBm9paSFxNRuoWX4hjA55vbu69xe5FA7M5sWKKm3fQb",
-          "ms": 325
+          "sig": "FXHZM9aKTu1aqiuYgqRmUScm4yfvussCdCMJZUeNY5BwmQM1Hs2CKSWQP3Z2rXkTf3H85QMGTy5SFCFyQgEWrCf",
+          "ms": 342
         },
         {
           "step": "raise_A",
           "layer": "TEE",
-          "sig": "kTDigzML3F2GjfGvcGN68R4ysivZD5fxP17sfFanSVMxTzwNgLot3dLo37zn8NB9VcWxnzsqARngg79iaGorNsS",
-          "ms": 354
+          "sig": "34JtT75CiKZbHJjYxSqYoK3in7wJcm1V1fJuBfRXkUMkFDWMcqk6WUES2WgAdXxuDhkyRPD9zwfDzAJRthyHoo4z",
+          "ms": 373
         },
         {
           "step": "call_B",
           "layer": "TEE",
-          "sig": "65HL4nn5vDT1YUr3j6gJu7g7fiyQtgfA3qyAwg5vsGY15ua2Ucc3H33zr34yptSK9rYppXcdHo6FLZLBWQkX4KP7",
-          "ms": 296
+          "sig": "48uH4kGAxKHBUWznJekKT7BfeMiQQszwMnyxfHpsfjpwVmgy7MQDcwEwdvfDKQgoteefqpc2ZfUNgU9FCHoeoeK7",
+          "ms": 352
         },
         {
-          "step": "tick_market_live_street2",
+          "step": "live_tick_1",
           "layer": "TEE",
-          "sig": "C7Jdg6BRMNBpTKKnsEx4327YA7PRUVzid9BsxkfNbMXwbrRdh3BM7CH7wqV6spCmr8TXEkCAZqWYYJFkLzCUmY8",
-          "ms": 373
+          "sig": "4Vr8ooewkCNY2jarSjqQFSivsPbT6zD7j2y1ZbMKiAsgJQAduApcfe7otxWR1v9HKALRbitDyteHRsnX8HGNdDVh",
+          "ms": 306
+        },
+        {
+          "step": "live_tick_2",
+          "layer": "TEE",
+          "sig": "2kPiqpxR6tuHUzD1LeX5vxRzJuTUerzhVT69Zq7cDjaXGhVeF8XSbGNJz4vR4Mknw3PQ23CQYDqKKQ1SNUZMSvPm",
+          "ms": 334
+        },
+        {
+          "step": "live_tick_3",
+          "layer": "TEE",
+          "sig": "t5pMrkfjGzPHVoQUwashokFbzR7wMuqJmgPgGMWEnshkVVpofkQ6wWeJLDuVfBhhhNn4HTFN3hf48R943fGiefd",
+          "ms": 530
+        },
+        {
+          "step": "live_tick_4",
+          "layer": "TEE",
+          "sig": "RxNcECQp1Nhxbg29TTr4wyYonJ9dGnyPUHNVQ1BZrk4H6tvjP3fH1E3RvmWAtyUJ7SwKvkyXaog8Qk3zjEweEXV",
+          "ms": 350
+        },
+        {
+          "step": "live_tick_5",
+          "layer": "TEE",
+          "sig": "qm47aZUmuwwJ9hWYG95VStFLfQU7szbd5fCHXm4QqByVqZ8Y2Hnj5onPmXL2feWpvkjQCfHrpVbTxbv9w9sKq92",
+          "ms": 329
+        },
+        {
+          "step": "live_tick_6",
+          "layer": "TEE",
+          "sig": "41fLqHt8Ldj8PAR7JPtAMH2UkWpvoVhovczD9Lg5YHWHTffRvrjaBxFbWhDUnveAjMysd9hTvhMLbeSYvtV6Fno1",
+          "ms": 318
+        },
+        {
+          "step": "live_tick_7",
+          "layer": "TEE",
+          "sig": "2VavwMRVSGXBoYs4LtzGctXd5frbc3PYgf3aq6CjTba4XQHqy4ZivPpDWoRrTDn8DcZCqfzKj6ybHDr4DVTYBisk",
+          "ms": 316
+        },
+        {
+          "step": "live_tick_8",
+          "layer": "TEE",
+          "sig": "4NXdQtkD4NKm2z3CKpcCu1UysnWNenZsGaeiSasKt1CfASXR5P8f97XDod2nLazuFiiC7cQqAGApPUfZab4UdfGQ",
+          "ms": 953
+        },
+        {
+          "step": "live_tick_9",
+          "layer": "TEE",
+          "sig": "3FfDjC16mQ2br4nq1owAKC2yuMTiwLXUevvnEpurDEX8yN8F3gEaYo4xVu8zumchbX1FJ84GkMhfsURnM8pkmvbi",
+          "ms": 3046
         },
         {
           "step": "showdown_and_undelegate",
           "layer": "TEE",
-          "sig": "5zP9vAHGQ5CPfT4g7bRppw4tNY2nZvZP4wuJAbHocSEsduxW8o86N8F8MjTDB2uLjwR1GogPkYhURBhkNNFxoJLx",
-          "ms": 917
+          "sig": "2kkPGCrcAaMUVVq4GV7qLujjoVC6KR47vLQgREGub8HcjQgDvRXchcVJyC1eQTF64FRbE5R4Nx2nMzr1pm7seaQA",
+          "ms": 920
         }
       ]
     },
     {
-      "name": "Hand 2 — Wick-Recovery Silent Liquidation Ghost Pot via Fold",
-      "tableId": "1797388540755",
-      "tablePda": "6m55sAjJgD9apEXrvLh5gjeBM1AQ1TjFeg59f92mZQZr",
+      "name": "Hand 2 — Transient Wick Silent Liquidation + Recovery Persistence + Ghost Pot",
+      "tableId": "1797390234213",
+      "tablePda": "HejnRF3dCcrspAegrBjtX9ZoS1d6EPnTuz8RFtgtKRLX",
       "isTurboReplay": true,
-      "initialPythUsd": 55.34,
+      "initialPythUsd": 55.6200763,
+      "preparingToSealingVerified": true,
       "isolationChecks": {
         "playerACanReadSeatA": true,
         "playerACanReadSeatB": false,
         "playerBCanReadSeatB": true,
         "playerBCanReadSeatA": false,
         "unauthPublicCanReadSeatA": false,
-        "unauthPublicCanReadSeatB": false
+        "unauthPublicCanReadSeatB": false,
+        "denialReasons": {
+          "pAB": "tee_null_redacted",
+          "pBA": "tee_null_redacted",
+          "pubA": "tee_null_redacted"
+        }
       },
-      "silentLiquidationProof": {
-        "seatBLiquidatedVisibleToB": true,
-        "seatBMarkedPnlBps": -10000,
-        "seatBHiddenFromPlayerA": true
+      "transientWickLiquidationProof": {
+        "liquidatedPersistedAfterRecovery": true,
+        "markedPnlBpsAfterRecovery": -10000,
+        "hiddenFromPlayerA": true
       },
       "settlement": {
-        "settledVia": "magic_action"
+        "settledVia": "magic_action",
+        "l1SettlementSig": "5c7EBAka9iU9SWrCy4LtMaPz79qBuf5TnPKRV4f835Gvn8mVAT3dAd4R8gaTunwZN1iRyBqA4NsXfdQ6m11K5vfz",
+        "l1SettlementSlot": 533561513,
+        "l1SettlementBlockTime": 1797390303,
+        "settlementDurationMs": 3851
       },
       "finalTable": {
         "winnerSeat": 1,
@@ -199,197 +266,102 @@
         {
           "step": "create_table",
           "layer": "L1",
-          "sig": "5gyjP8N8dGnDGVAPoMRsR9u9aWyy2Sw6wkKPfAdjyyVQbbBqar9uhWmQDUs6bfqvNDSeuatEH7aYhcXrxRrGrf9o"
+          "sig": "5Hjdf3uoyrkspfZUQGrLEcyAfpH1PDaJZji4Thcg4UEjmdfXEGXukcasTbmg68YQZNRXgiJ9fYC6oTqiUMZrzf21"
         },
         {
           "step": "join_table",
           "layer": "L1",
-          "sig": "4yv8EcMvcCHYgEa2LMd1U1A3ZDqeSFbgm4RtTNbbgpDR83733F9HVCvthPD4ZMgQEmybbBuWbLoaVBpmYXuesQ6E"
+          "sig": "38AEe7BzscqHgiQDVZrM7JLhAmj8ecYhy9Hn7D98vYSRmP4pPwfj1QWsHLRphgWd9KqND5q9AhhKBV51e9BC9m1a"
         },
         {
           "step": "delegate_Table",
           "layer": "L1",
-          "sig": "3PKrtfaDAMihTd7iBbPvbwkbbwHWqDqWSuWo3oaDVSTrtuna4PA28hFXh5HZXsXxJuKmDrsjudCBr7SAXWdzmW8g"
+          "sig": "HBMtxyFCdGEL5fH8DhjT4dqYJAH3Cp9nKSzgJSBLwtksXBfZod7Z8wK4D2B6fiEqiMn4rd7R9qvCi9x3myxP2P5"
         },
         {
           "step": "delegate_SeatSecretA",
           "layer": "L1",
-          "sig": "5o3qpCuErDqrNfq4ZpFUa2m7Vb4qZfs7mMhWR5YsmxDqmckreqcSCon11CVuRuJcMdRqHDVM2UZFRZ2u9PqNdrfR"
+          "sig": "3DxJFF6kjGR7cRXh6DWdcjMk8MEewPQx2XF3reiR33Fdt2y8h59tFs6Nt4FdFLs4mdCh9LMWD3NPeiF38VR2NWzq"
         },
         {
           "step": "delegate_SeatSecretB",
           "layer": "L1",
-          "sig": "5EotbLfcjdnAU1Nj1QZacVnGPxHSN2NqgHQygSeypYTcos8XHnMHNATJMURsfV9j65L1xDTHBUbug2jpnfmfEVn3"
+          "sig": "5KQn54AqFJjoW35hPoo7gVbhBcDHk9ThmfwNEvzHYFuSEYgAvZ75ZA3iNBBkf5mu1zxHLJFTgm7tbReaYAsjJoQG"
         },
         {
           "step": "delegate_ScanIntelA",
           "layer": "L1",
-          "sig": "nSrFdiGvesoSnf8qTthkQWRZEaWPqiKFAkJUGDodHhAH3spUb2XK4qMqdbSJAMEtAkGoHjKF6e27sCB7cDYYoVp"
+          "sig": "5fZdnhRqaJ4tJkkhEL8rwinSpoA9AHhM4BthCtJfrzqHwG2VefckM4n1ZE22YnW5MzZv14y1SfpwDcFtst4yhbq1"
         },
         {
           "step": "delegate_ScanIntelB",
           "layer": "L1",
-          "sig": "UWHMc8sRi5oBCgerukwH6oPgJH9vpXwLFnQzk3SAxsM2wxC1oiEhLpQS9axHVLRF9uoPYgaHGJJgs111cNFpKsK"
+          "sig": "3aM43f35GcV6MEZqPWQMfGYThM3BK8PyufSka5cWZ1zoDpsji2McDRChvPs1zxzxaBtJUnowB44USWt8jStAS3Ey"
         },
         {
           "step": "delegate_PriceFeed",
           "layer": "L1",
-          "sig": "4VLjuMiHVCwf7yFjStEdMQkjieMCs4b3K7YYy6ynyV9BxmJNB8H5qYNu6NFsy3RGQwH3Fx1xCWXyepaZTvSR4CMY"
+          "sig": "u9G9mA2xQKZAr2D3zjRfMB3HwzMyeEc4F8dS4oV5pyAE7JoAf4trCqA5PAwSs92XvZBPKNq29avqw2vTuvHVw53"
         },
         {
           "step": "init_seat_permissions_A",
           "layer": "TEE",
-          "sig": "4kVgjXjTgcQHtnzRkU1j8kBkzyD1GE15ZLFwRxiGuQo4fqtLCrwCxet9cimYdmNz3Q4f1D5f5X1b6JmQu7LFwxjJ",
-          "ms": 615
+          "sig": "WvHGUU8xEHtRKJQy8nnuvCfHLQPpwA5EQnDWcWdCWaidd3R8qQAVy4qZknMVw77pZz1kXvpaoSTdWhqLLpf7GEJ",
+          "ms": 583
         },
         {
           "step": "init_seat_permissions_B",
           "layer": "TEE",
-          "sig": "8F2PCkqK2qSsjKDGvp2PMRaxuTKpLCYCm7dkjbWrw5YHPbzceJKYecubK2AQC9raKpvbLDwobTS1DJRtMo5oExM",
-          "ms": 557
+          "sig": "5fiEs5QPwFptE4HY3Mse88YshwZY7hARpnD6URvtxRcZXMDizY7QPStykF938rrcgWZUcbtxKick9K4Rs8HBWeyy",
+          "ms": 2473
         },
         {
           "step": "seal_hand_A",
           "layer": "TEE",
-          "sig": "4opjdxk7XCguTMJszEUWcC9XdWvspY7kUznY35bhNTfYpXZ58LRfAzD65XgJoHm1CE8P6CQn6pvDJ547vV63rBYj",
-          "ms": 614
+          "sig": "2YiNx2UuCLXgmGp6gYQTytwSAW9ASqzwtwbj7mieVUsuEzDpTiCtCivmrGWEnWJUH41haG4gm8PQwqt9NS7RZqwK",
+          "ms": 551
         },
         {
           "step": "seal_hand_B",
           "layer": "TEE",
-          "sig": "Td7bKQ86Yq375U9ou7MkjGN7Xnqhy1ikKz1cdGNCWMVMh22dyBhcahjxH2uxVxvWZRijRAqvskqeSF8q3Lb7DXN",
-          "ms": 560
+          "sig": "4UbJ8zFrcDBVWQEDN9UHJ2uueRyWAtGaQ1APGVSm5Bg3oT3w4aeaLiBijx1udmJCWWbhpmMHA6VREK7baZnvPuQh",
+          "ms": 480
         },
         {
-          "step": "tick_silent_liquidation",
+          "step": "tick_normal_1",
           "layer": "TEE",
-          "sig": "4fmW24DKGJ1Bod5qh1WeHdwN4UhfPU4VbmVGqUnwxdpFpa6WBSTFuddjpM8nCpqzwAJqXXLGUNCZAxshfgqLX9B5",
-          "ms": 413
+          "sig": "5qMyVDjXfVcpYamJ3XLHVXD71gQgAqhj1YYPmPBySmV5m2Q3UmaQLdE9Sy8w31MAPYgDU9LFpE3riUwv61D4Qev3",
+          "ms": 429
         },
         {
-          "step": "tick_wick_recovery_pump",
+          "step": "tick_transient_wick_liq",
           "layer": "TEE",
-          "sig": "3ab2YNSzNhzauEUzw16mD1eGJRerfzNqaG3RLDA4x7p3K89eJUYg5mXfVqcZHFDwwdJymuBm6ymPi4F5fEXZQN3A",
-          "ms": 156
+          "sig": "4fqScif9Gih6rU3c2e3j9MJpKqD51Rs258ugbmMuEPCM5FafT21x4CL1KiDGAjdaVJJAS787J14uo4pmc7RhBG9A",
+          "ms": 202
+        },
+        {
+          "step": "tick_recovery_1",
+          "layer": "TEE",
+          "sig": "4S3avHMSUH2MGzYPrP9gD2XwWjcNLJy2ALTYsDLJu95hMdRc4GfiiiKwsFX9emiNKq7NseDLaDNH9Tci9bqup4Vh",
+          "ms": 245
+        },
+        {
+          "step": "tick_recovery_pump",
+          "layer": "TEE",
+          "sig": "5WZw35kFDawRXkixeJuhB4MKV6kmiFgyk28CR8MNaSnrmAhxsPeNUBnqt26UeJUjKTut79ixCENBkc9HfRTjtvy6",
+          "ms": 320
         },
         {
           "step": "ghost_raise_B",
           "layer": "TEE",
-          "sig": "GcUJmdBu6QL7XKqkbtxatcZuWKR9Fhquy6GYJ1t3briAazCKF2fCEvCcCFSm3xoB3QpZmeMZijqFBupx8GNf6eN",
-          "ms": 425
+          "sig": "4sJYY9R85y4a8u23bNVxtKNjSQyj55vvm4HjS2TskcfMj7tPWNANRPNnRaxciq7VdmK96GEf5RKDL8wKJ6dmfukG",
+          "ms": 454
         },
         {
           "step": "fold_A_ghost_pot",
           "layer": "TEE",
-          "sig": "2LeQGE7m8y1hK8iXiionmRk6ZhrYkESWiq68ijRnP3Hx8ebJBpGbN4ZgshWdC1j2uGBE99u6qtWVHT5gbUxze1ev",
-          "ms": 752
-        }
-      ]
-    },
-    {
-      "name": "Hand 3 — Consecutive Live Pyth SOL/USD Showdown",
-      "tableId": "1797388540756",
-      "tablePda": "7vqe8jXcJN1wWav7KKn7XUJBFAvoYEnwuV2gtLR4NVA1",
-      "isTurboReplay": false,
-      "initialPythUsd": 55.32660192,
-      "isolationChecks": {
-        "playerACanReadSeatA": true,
-        "playerACanReadSeatB": false,
-        "playerBCanReadSeatB": true,
-        "playerBCanReadSeatA": false,
-        "unauthPublicCanReadSeatA": false,
-        "unauthPublicCanReadSeatB": false
-      },
-      "settlement": {
-        "settledVia": "magic_action"
-      },
-      "finalTable": {
-        "winnerSeat": 0,
-        "outcomeCode": {
-          "standardPnlWin": {}
-        },
-        "payoutA": 110000000,
-        "payoutB": 90000000,
-        "settled": true
-      },
-      "balances": {
-        "balABefore": 515000000,
-        "balBBefore": 485000000,
-        "balAAfter": 525000000,
-        "balBAfter": 475000000,
-        "vaultAfter": 0,
-        "conserved": true
-      },
-      "transactions": [
-        {
-          "step": "create_table",
-          "layer": "L1",
-          "sig": "4GwUeKLgGRM2upAwEXhWUTe79bgCuu7igeGHhD7WWZhbstSuG1PgUccVMKDPy9fwK4RhvpQJ8cityRrocRMRoVsF"
-        },
-        {
-          "step": "join_table",
-          "layer": "L1",
-          "sig": "QD1EJeFyK8hpHZ75FEzqf9coZkyddFpDyPUpTEitzby3g3GXei3bQdMFrrwp6ZUJqcGdjtfur4ej4oXpGNuhyhs"
-        },
-        {
-          "step": "delegate_Table",
-          "layer": "L1",
-          "sig": "2TCYNjjuoGBsDQnL8Pxkr9Fh9otkbm2yFcaqPc5z6ehxisT4h426GdJabPyQodrxUcvnoSdUKW9ECu89kk4hTUx"
-        },
-        {
-          "step": "delegate_SeatSecretA",
-          "layer": "L1",
-          "sig": "A1jLH3qSEMs6xgCxa3CrwAcDHf4RJSzt5CTC3XVJGkMJSc7BZxF1LxtNVrcsGWxLrxr9QEdF7nuSdMFQaHZNcvR"
-        },
-        {
-          "step": "delegate_SeatSecretB",
-          "layer": "L1",
-          "sig": "3rMRtsoP6CD7d34QYH7xVZbJqq6mTRjt2GW1hzDFtNanCDVvyfjRTBna3UtjFDKH3gBTDhnXeSzk6u4KV3Yfy9gN"
-        },
-        {
-          "step": "delegate_ScanIntelA",
-          "layer": "L1",
-          "sig": "5pNbjJEXqkL3xcEFAU5KH8bkmwxyZ9SbVeDrzRKgVoRRTTX5aXitKg2VZ4TXP6hiPodqbMv4NMR1qj5Ci743G5U2"
-        },
-        {
-          "step": "delegate_ScanIntelB",
-          "layer": "L1",
-          "sig": "5KCoanvesUUv8w4HraLj4NngML6NiuKaJdxgmhxn4MDdWFT9qUhpwbGq4C2xCPRQjGNUE5iYiQLfKZV4g9DJ6Ta9"
-        },
-        {
-          "step": "delegate_PriceFeed",
-          "layer": "L1",
-          "sig": "Z1mhMhGGiHR5ZZ6Tvi27HoC1oLWfLp3gaYgfpmYNV4he2wNdss1Buc6KZHnCyvJnWMzgRUt6qQ6b3ab3jLr88xE"
-        },
-        {
-          "step": "init_seat_permissions_A",
-          "layer": "TEE",
-          "sig": "iTD8Qwr1qHEUvLcizPvA5ujPfei6KpVd3AfoHVk4rMzMPBqjHHmR7VsPQe7ya71b3w9sSVomavCG6jEUrqTaXhy",
-          "ms": 595
-        },
-        {
-          "step": "init_seat_permissions_B",
-          "layer": "TEE",
-          "sig": "5qL79vHuZDhXL8cUfmLeooHZnWS2udR6GceyCxKRAfBbsNrgNLADTg8crPHf83FViBe5Rsvydp2CDmxKn6HQZh25",
-          "ms": 1612
-        },
-        {
-          "step": "seal_hand_A",
-          "layer": "TEE",
-          "sig": "CByAKCcyusVrKichEagvHkXJvhfSefRwjfSS8iPfPECCYz9mws9MbAdaiE8ujSuYr1pR8QLbtw38M7qYYtKxdzq",
-          "ms": 717
-        },
-        {
-          "step": "seal_hand_B",
-          "layer": "TEE",
-          "sig": "5T2DQZYqg2f2ReeAEcEHkKxcqiEvjwLQVLGmsYuZ2jeu5TzW6P77UNoyKGVimT9UzFTiy8e98peGM6sLJvKJM7TX",
-          "ms": 502
-        },
-        {
-          "step": "showdown_and_undelegate",
-          "layer": "TEE",
-          "sig": "5ythFbFZ771pP4W2hKrEQxAgB9FSE3ZTMJUnXgiyujTTXasoSFD59McHc13eFES2gkaxBARUGbumP9XyTcPnBgfC",
-          "ms": 690
+          "sig": "627ByKpvxtamrsvEdH2ar9wdcFhypccbQoQRiNi8oZFUuHoLw4jzFQWPfPpUHbfotdsfH1Vn3dXSGWQa4rLyUhJt",
+          "ms": 817
         }
       ]
     }
@@ -399,11 +371,12 @@
     "endpoint": "https://devnet-tee.magicblock.app"
   },
   "identities": {
-    "authorityA": "Hx7E7pbNZo8jAdurVrssviYhUVbFMKGDuSs4SPdr3AGY",
-    "approvedSignerA": "2UrZHhc53qy1WKLATFd7eHvkjKhSaY3mmSqJNPQHPW7x",
-    "authorityB": "HvD22fsuXfTxbGmrDeSnxU8nTj45JqS3eFBcHnjXzBDU",
-    "approvedSignerB": "2J1BE11tsKBFr1X4YXmDe8MxsiatMH9xVQMidi3GRPUk",
-    "fundingTx": "Hb23RTdM32SVgBNEeGkPmAqCw5BdCGTWqbrtPGwNQqG7yxWt27VKcofZN5EtKU5iCLKiv5isNWng8Ld7W5TYCZ1"
+    "authorityA": "95ZGGRz5mNi7ztfkyKUN9tgXYMhHuLcpKVg2s2hmT26N",
+    "approvedSignerA": "FZY6bSGRsZLRtDHbVHT1ucdrYLR9K8v97UJc52TP7BfT",
+    "authorityB": "ALM6EpC3sgyW6jfBWqvdDgjtZpBMfaADdx82ny42Jrom",
+    "approvedSignerB": "5RD178mmk7bSDdjWaFrTCMLYubyNsqteSAmGWxVtg6yj",
+    "fundingTx": "3beVhpq872UC7g8cXr96cKYvijepU41YZjD88Ax24iRiE9N2RpCjCPnQo6Wz1WPZWv6eTVZM7Cxj3htcjNkV3q1J",
+    "escrowTopUpTx": "2mbvNbfY8qYp6xuMzRfTbWW2ySwkYy8jCzRcSMooePtcGTPprg78Sk6RFct1gqTUXzQu5fuucmC77EHS8hdVkFjE"
   },
-  "demoMint": "2qRuUQYCwP5x2EUXUf21GYzfYEK7Vq2MBywZZsqxVqjN"
+  "demoMint": "D5HWjxgjabjewQV8RChYBst2qMTeEf4A9n9ShAu1cAnw"
 }

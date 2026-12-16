@@ -5,7 +5,8 @@ use crate::errors::BlindCallError;
 #[derive(AnchorSerialize, AnchorDeserialize, Clone, Copy, PartialEq, Eq, Debug, InitSpace)]
 pub enum Phase {
     WaitingForPlayerB,
-    Sealing,
+    Preparing, // Delegating PDAs & initializing Intel TDX permissions (5s timer NOT started yet!)
+    Sealing,   // Both seats ready on TEE -> 5-second position selection countdown active!
     Street1,
     Street2,
     Settling,
@@ -63,10 +64,13 @@ pub struct Table {
     pub phase_ends_at_ms: i64,
     pub start_price_e8: i64,
     pub last_price_e8: i64,
+    pub last_tick_at_ms: i64, // Timestamp of last authoritative tick (for deterministic delayed-showdown lock)
     pub is_turbo_replay: bool,
     pub is_bot_table: bool,
 
-    // === SCAN & COUNTER-FLIP PUBLIC TELEMETRY ===
+    // === PERMISSION READINESS & SCAN TELEMETRY ===
+    pub perms_ready_a: bool,
+    pub perms_ready_b: bool,
     pub a_scanned_b_at_ms: i64,
     pub b_scanned_a_at_ms: i64,
     pub a_sealed: bool,

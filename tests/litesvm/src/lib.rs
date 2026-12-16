@@ -294,6 +294,13 @@ impl TestEnv {
     }
 
     fn join_table(&mut self, p: &TablePdas) {
+        self.join_table_raw(p);
+        // Complete ER permission readiness transition: Preparing -> Sealing
+        self.init_seat_permissions(p, SEAT_A).unwrap();
+        self.init_seat_permissions(p, SEAT_B).unwrap();
+    }
+
+    fn join_table_raw(&mut self, p: &TablePdas) {
         let metas = bc_accounts::JoinTable {
             authority_b: to_anchor_pubkey(self.auth_b.pubkey()),
             table: to_anchor_pubkey(p.table),
@@ -311,6 +318,27 @@ impl TestEnv {
         .data();
         let payer = self.auth_b.insecure_clone();
         self.send_ix(metas, data, &payer, &[&payer]).unwrap();
+    }
+
+    fn init_seat_permissions(&mut self, p: &TablePdas, seat_idx: u8) -> Result<(), String> {
+        let (payer, seat_pda, scan_pda) = if seat_idx == SEAT_A {
+            (self.signer_a.insecure_clone(), p.seat_a, p.scan_a)
+        } else {
+            (self.signer_b.insecure_clone(), p.seat_b, p.scan_b)
+        };
+        let metas = bc_accounts::InitSeatPermissions {
+            table: to_anchor_pubkey(p.table),
+            seat_secret: to_anchor_pubkey(seat_pda),
+            scan_intel: to_anchor_pubkey(scan_pda),
+            seat_permission: None,
+            scan_permission: None,
+            ephemeral_vault: None,
+            magic_program: None,
+            permission_program: None,
+        }
+        .to_account_metas(None);
+        let data = bc_ix::InitSeatPermissions { seat_idx }.data();
+        self.send_ix(metas, data, &payer, &[&payer])
     }
 
     fn seal_hand(
@@ -1008,4 +1036,57 @@ fn test_13_oracle_freshness_outage_handling_and_replay_separation() {
             .is_err(),
         "Turbo Replay MUST reject unauthorized stranger price push"
     );
+}
+
+#[test]
+fn test_14_preparing_readiness_and_delayed_showdown_anti_snipe() {
+    let mut env = TestEnv::new();
+    let p = env.create_table(14, false); // LIVE mode!
+    env.join_table_raw(&p);
+
+    // 1. After join_table, phase MUST be Preparing with phase_ends_at_ms == 0 (5s timer NOT started!)
+    let t0: Table = env.fetch_anchor(p.table);
+    assert_eq!(t0.phase, Phase::Preparing);
+    assert_eq!(t0.phase_ends_at_ms, 0);
+
+    // Simulate 10s of L1 delegation + TEE sync latency before permissions finish!
+    env.advance_clock(10, 100);
+    // Sealing while still Preparing MUST fail
+    assert!(env.seal_hand(&p, SEAT_A, SIDE_LONG, LEVERAGE_SAFE, true).is_err());
+
+    // Seat A permission alone keeps Preparing
+    env.init_seat_permissions(&p, SEAT_A).unwrap();
+    assert_eq!(env.fetch_anchor::<Table>(p.table).phase, Phase::Preparing);
+
+    // Seat B permission completes readiness -> transitions to Sealing with FULL 5-second window!
+    env.init_seat_permissions(&p, SEAT_B).unwrap();
+    let t1: Table = env.fetch_anchor(p.table);
+    assert_eq!(t1.phase, Phase::Sealing);
+    assert_eq!(t1.phase_ends_at_ms, env.current_ts() * 1_000 + SEAL_WINDOW_MS);
+
+    let ts = env.current_ts();
+    env.set_live_pyth_price(BASE_PRICE_E8, ts);
+    env.seal_hand(&p, SEAT_A, SIDE_LONG, LEVERAGE_SAFE, true).unwrap();
+    env.seal_hand(&p, SEAT_B, SIDE_SHORT, LEVERAGE_SAFE, true).unwrap();
+
+    // 2. Capture finish-line tick at 0:01 remaining: SOL = $100.30 (Seat A LONG winning!)
+    env.advance_clock(29, 290);
+    let ts_end = env.current_ts();
+    env.set_live_pyth_price(100_30000000, ts_end);
+    env.tick_market(&p, None, None, true).unwrap();
+
+    // 3. Delayed showdown (8s PAST expiration) while SOL reverses to $99.50!
+    //    Anti-snipe finish-line lock MUST still settle at $100.30 (Seat A wins)!
+    env.advance_clock(9, 90);
+    let ts_late = env.current_ts();
+    env.set_live_pyth_price(99_50000000, ts_late);
+
+    // Strict outage check: missing oracle in LIVE mode MUST still fail!
+    assert!(env.showdown(&p, false).is_err());
+
+    // Genuine oracle passed -> anti-snipe locks settlement at $100.30!
+    env.showdown(&p, true).unwrap();
+    let t_fin: Table = env.fetch_anchor(p.table);
+    assert_eq!(t_fin.last_price_e8, 100_30000000);
+    env.settle_and_verify_conservation(&p, false, OutcomeCode::StandardPnlWin, SEAT_A);
 }

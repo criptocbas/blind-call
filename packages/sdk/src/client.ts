@@ -1,0 +1,949 @@
+import {
+  Connection,
+  Keypair,
+  PublicKey,
+  SystemProgram,
+  Transaction,
+  TransactionInstruction,
+} from "@solana/web3.js";
+import { TOKEN_PROGRAM_ID, getAccount } from "@solana/spl-token";
+import { AnchorProvider, BN, Program, Wallet } from "@anchor-lang/core";
+import {
+  EPHEMERAL_VAULT_ID,
+  MAGIC_CONTEXT_ID,
+  MAGIC_PROGRAM_ID,
+} from "@magicblock-labs/ephemeral-rollups-sdk";
+import {
+  BLIND_CALL_PROGRAM_ID,
+  CHIP_DECIMALS,
+  DEFAULT_ANTE_CHIPS,
+  DEFAULT_DEPOSIT_CHIPS,
+  DEFAULT_SCAN_FEE_CHIPS,
+  DEVNET_TEE_VALIDATOR,
+  LeverageTier,
+  MAGICBLOCK_DEVNET_TEE_HTTP,
+  PERMISSION_PROGRAM_ID,
+  PositionSide,
+  SOL_USD_PYTH_LAZER_FEED,
+} from "./constants";
+import {
+  derivePermissionPda,
+  derivePriceFeedPda,
+  deriveScanIntelPda,
+  deriveSeatSecretPda,
+  deriveTablePda,
+  deriveTableVaultPda,
+  deriveVaultAuthPda,
+} from "./pdas";
+import {
+  TeeSession,
+  decodePythLazerSolUsd,
+  findL1SettlementTx,
+  probeTeeAccountRead,
+} from "./tee";
+import idl from "./idl/blind_call.json";
+
+export const CHIP_UNIT = 10 ** CHIP_DECIMALS;
+
+export type PhaseName =
+  | "waitingForPlayerB"
+  | "preparing"
+  | "sealing"
+  | "street1"
+  | "street2"
+  | "settling"
+  | "settled";
+
+export type OutcomeName =
+  | "none"
+  | "standardPnlWin"
+  | "foldWin"
+  | "autoFoldTimeout"
+  | "ghostPot"
+  | "counterFlipTrap"
+  | "exposedGhost"
+  | "deadReadScan"
+  | "splitPotTie";
+
+export interface TableState {
+  tableId: bigint;
+  mint: PublicKey;
+  authorityA: PublicKey;
+  authorityB: PublicKey;
+  approvedSignerA: PublicKey;
+  approvedSignerB: PublicKey;
+  depositA: number;
+  depositB: number;
+  ante: number;
+  scanFee: number;
+  remainingStackA: number;
+  remainingStackB: number;
+  committedA: number;
+  committedB: number;
+  pot: number;
+  pendingRaise: number;
+  raiserSeat: number;
+  phase: PhaseName;
+  handStartedAtMs: number;
+  phaseEndsAtMs: number;
+  startPriceE8: number;
+  lastPriceE8: number;
+  lastTickAtMs: number;
+  isTurboReplay: boolean;
+  isBotTable: boolean;
+  permsReadyA: boolean;
+  permsReadyB: boolean;
+  aScannedBAtMs: number;
+  bScannedAAtMs: number;
+  aSealed: boolean;
+  bSealed: boolean;
+  winnerSeat: number;
+  payoutA: number;
+  payoutB: number;
+  outcomeCode: OutcomeName;
+  revealedSideA: number;
+  revealedLevA: number;
+  revealedPnlBpsA: number;
+  revealedLiqA: boolean;
+  revealedSideB: number;
+  revealedLevB: number;
+  revealedPnlBpsB: number;
+  revealedLiqB: boolean;
+  settled: boolean;
+}
+
+export interface SeatSecretState {
+  seatIdx: number;
+  sealed: boolean;
+  side: number;
+  leverage: number;
+  entryPriceE8: number;
+  liqPriceE8: number;
+  realizedPnlBps: number;
+  markedPnlBps: number;
+  flipUsed: boolean;
+  counterFlipped: boolean;
+  liquidated: boolean;
+  liquidatedAtMs: number;
+  liquidatedAtSlot: number;
+}
+
+export interface ScanIntelState {
+  targetSeatIdx: number;
+  scanned: boolean;
+  revealedSide: number;
+  scannedAtMs: number;
+}
+
+export interface ActionReceipt {
+  step: string;
+  layer: "L1" | "TEE";
+  signature: string;
+  latencyMs: number;
+  timestamp: number;
+}
+
+export interface TableBundle {
+  tableId: bigint;
+  tablePda: PublicKey;
+  vaultAuthPda: PublicKey;
+  tableVaultPda: PublicKey;
+  seatAPda: PublicKey;
+  seatBPda: PublicKey;
+  scanAPda: PublicKey;
+  scanBPda: PublicKey;
+  priceFeedPda: PublicKey;
+  seatPermA: PublicKey;
+  seatPermB: PublicKey;
+  scanPermA: PublicKey;
+  scanPermB: PublicKey;
+  mint: PublicKey;
+  ataA: PublicKey;
+  ataB: PublicKey;
+}
+
+export interface SettlementProof {
+  settledVia: "magic_action" | "claim_payout_fallback";
+  l1Signature: string;
+  slot: number | null;
+  blockTime: number | null;
+  durationMs: number;
+  balAAfter: number;
+  balBAfter: number;
+  vaultAfter: number;
+}
+
+export interface PrivacyProofSnapshot {
+  playerAReadsSeatA: boolean;
+  playerAReadsSeatB: boolean;
+  publicReadsSeatA: boolean;
+  publicReadsSeatB: boolean;
+  checkedAt: number;
+}
+
+/**
+ * Curated Turbo Volatility Replay multiplier paths (in bps delta from start price)
+ * for clearly-labeled `TURBO VOL REPLAY` mode — includes authentic sharp liquidation
+ * wicks followed by full market recoveries!
+ */
+export const TURBO_REPLAY_CURVES_BPS: number[][] = [
+  // Curve 0: Classic Wick-Recovery Ghost Trap (-11.5 bps wick at ~5s, then rips +24 bps green!)
+  [0, -2, -5, -11.5, -9, -3, 4, 11, 16, 21, 18, 24, 22, 19, 25, 28, 23, 27, 30, 26],
+  // Curve 1: Upside Squeeze Trap (+12 bps spike kills 1000x Shorts, then dumps -22 bps!)
+  [0, 3, 7, 12, 8, 2, -4, -10, -15, -19, -14, -22, -18, -25, -21, -24, -20, -23, -27, -25],
+  // Curve 2: Double-Sided Whipsaw (tests both 250x & 1000x nerves!)
+  [0, -4, -10.5, -6, 3, 11, 15, 9, -2, -8, -14, -9, 2, 10, 14, 18, 12, 16, 13, 17],
+];
+
+function enumKey<T extends string>(obj: Record<string, unknown>): T {
+  const keys = Object.keys(obj);
+  return (keys[0] ?? "none") as T;
+}
+
+function parseTable(raw: Record<string, unknown>): TableState {
+  return {
+    tableId: BigInt(String(raw.tableId)),
+    mint: raw.mint as PublicKey,
+    authorityA: raw.authorityA as PublicKey,
+    authorityB: raw.authorityB as PublicKey,
+    approvedSignerA: raw.approvedSignerA as PublicKey,
+    approvedSignerB: raw.approvedSignerB as PublicKey,
+    depositA: Number(raw.depositA),
+    depositB: Number(raw.depositB),
+    ante: Number(raw.ante),
+    scanFee: Number(raw.scanFee),
+    remainingStackA: Number(raw.remainingStackA),
+    remainingStackB: Number(raw.remainingStackB),
+    committedA: Number(raw.committedA),
+    committedB: Number(raw.committedB),
+    pot: Number(raw.pot),
+    pendingRaise: Number(raw.pendingRaise),
+    raiserSeat: Number(raw.raiserSeat),
+    phase: enumKey<PhaseName>(raw.phase as Record<string, unknown>),
+    handStartedAtMs: Number(raw.handStartedAtMs),
+    phaseEndsAtMs: Number(raw.phaseEndsAtMs),
+    startPriceE8: Number(raw.startPriceE8),
+    lastPriceE8: Number(raw.lastPriceE8),
+    lastTickAtMs: Number(raw.lastTickAtMs),
+    isTurboReplay: Boolean(raw.isTurboReplay),
+    isBotTable: Boolean(raw.isBotTable),
+    permsReadyA: Boolean(raw.permsReadyA),
+    permsReadyB: Boolean(raw.permsReadyB),
+    aScannedBAtMs: Number(raw.aScannedBAtMs),
+    bScannedAAtMs: Number(raw.bScannedAAtMs),
+    aSealed: Boolean(raw.aSealed),
+    bSealed: Boolean(raw.bSealed),
+    winnerSeat: Number(raw.winnerSeat),
+    payoutA: Number(raw.payoutA),
+    payoutB: Number(raw.payoutB),
+    outcomeCode: enumKey<OutcomeName>(raw.outcomeCode as Record<string, unknown>),
+    revealedSideA: Number(raw.revealedSideA),
+    revealedLevA: Number(raw.revealedLevA),
+    revealedPnlBpsA: Number(raw.revealedPnlBpsA),
+    revealedLiqA: Boolean(raw.revealedLiqA),
+    revealedSideB: Number(raw.revealedSideB),
+    revealedLevB: Number(raw.revealedLevB),
+    revealedPnlBpsB: Number(raw.revealedPnlBpsB),
+    revealedLiqB: Boolean(raw.revealedLiqB),
+    settled: Boolean(raw.settled),
+  };
+}
+
+function parseSeatSecret(raw: Record<string, unknown>): SeatSecretState {
+  return {
+    seatIdx: Number(raw.seatIdx),
+    sealed: Boolean(raw.sealed),
+    side: Number(raw.side),
+    leverage: Number(raw.leverage),
+    entryPriceE8: Number(raw.entryPriceE8),
+    liqPriceE8: Number(raw.liqPriceE8),
+    realizedPnlBps: Number(raw.realizedPnlBps),
+    markedPnlBps: Number(raw.markedPnlBps),
+    flipUsed: Boolean(raw.flipUsed),
+    counterFlipped: Boolean(raw.counterFlipped),
+    liquidated: Boolean(raw.liquidated),
+    liquidatedAtMs: Number(raw.liquidatedAtMs),
+    liquidatedAtSlot: Number(raw.liquidatedAtSlot),
+  };
+}
+
+function parseScanIntel(raw: Record<string, unknown>): ScanIntelState {
+  return {
+    targetSeatIdx: Number(raw.targetSeatIdx),
+    scanned: Boolean(raw.scanned),
+    revealedSide: Number(raw.revealedSide),
+    scannedAtMs: Number(raw.scannedAtMs),
+  };
+}
+
+export function buildTableBundle(
+  tableId: bigint,
+  mint: PublicKey,
+  ataA: PublicKey,
+  ataB: PublicKey
+): TableBundle {
+  const [tablePda] = deriveTablePda(tableId);
+  const [vaultAuthPda] = deriveVaultAuthPda(tablePda);
+  const [tableVaultPda] = deriveTableVaultPda(tablePda);
+  const [seatAPda] = deriveSeatSecretPda(tablePda, 0);
+  const [seatBPda] = deriveSeatSecretPda(tablePda, 1);
+  const [scanAPda] = deriveScanIntelPda(tablePda, 0);
+  const [scanBPda] = deriveScanIntelPda(tablePda, 1);
+  const [priceFeedPda] = derivePriceFeedPda(tablePda);
+  const [seatPermA] = derivePermissionPda(seatAPda);
+  const [seatPermB] = derivePermissionPda(seatBPda);
+  const [scanPermA] = derivePermissionPda(scanAPda);
+  const [scanPermB] = derivePermissionPda(scanBPda);
+
+  return {
+    tableId,
+    tablePda,
+    vaultAuthPda,
+    tableVaultPda,
+    seatAPda,
+    seatBPda,
+    scanAPda,
+    scanBPda,
+    priceFeedPda,
+    seatPermA,
+    seatPermB,
+    scanPermA,
+    scanPermB,
+    mint,
+    ataA,
+    ataB,
+  };
+}
+
+function makeProgram(connection: Connection, signer: Keypair): Program {
+  const wallet = new Wallet(signer);
+  const provider = new AnchorProvider(connection, wallet, {
+    commitment: "confirmed",
+    preflightCommitment: "confirmed",
+  });
+  return new Program(idl as never, provider);
+}
+
+async function sendSignedTx(
+  conn: Connection,
+  ixs: TransactionInstruction[],
+  payer: Keypair,
+  signers: Keypair[],
+  skipPreflight: boolean
+): Promise<{ signature: string; latencyMs: number }> {
+  const t0 = performance.now();
+  const { blockhash, lastValidBlockHeight } =
+    await conn.getLatestBlockhash("confirmed");
+  const tx = new Transaction({
+    feePayer: payer.publicKey,
+    blockhash,
+    lastValidBlockHeight,
+  }).add(...ixs);
+  tx.sign(...signers);
+  const signature = await conn.sendRawTransaction(tx.serialize(), {
+    skipPreflight,
+  });
+  const conf = await conn.confirmTransaction(
+    { signature, blockhash, lastValidBlockHeight },
+    "confirmed"
+  );
+  if (conf.value.err) {
+    let logs = "";
+    try {
+      const info = await conn.getTransaction(signature, {
+        commitment: "confirmed",
+        maxSupportedTransactionVersion: 0,
+      });
+      logs = info?.meta?.logMessages?.join(" | ") ?? "";
+    } catch {
+      // ignore log fetch failure
+    }
+    throw new Error(
+      `TX ${signature} failed: ${JSON.stringify(conf.value.err)} ${logs}`
+    );
+  }
+  return { signature, latencyMs: Math.round(performance.now() - t0) };
+}
+
+const OPT_NONE = null as unknown as PublicKey;
+
+export class BlindCallClient {
+  public readonly l1Program: Program;
+  public readonly teeProgram: Program;
+  public readonly l1Connection: Connection;
+  public readonly teeConnection: Connection;
+  public readonly authority: Keypair;
+  public readonly burner: Keypair;
+  public readonly unauthTeeConnection: Connection;
+
+  constructor(params: {
+    authority: Keypair;
+    burner: Keypair;
+    session: TeeSession;
+    teeHttpUrl?: string;
+  }) {
+    this.authority = params.authority;
+    this.burner = params.burner;
+    this.l1Connection = params.session.l1Connection;
+    this.teeConnection = params.session.teeConnection;
+    this.l1Program = makeProgram(this.l1Connection, this.authority);
+    this.teeProgram = makeProgram(this.teeConnection, this.burner);
+    this.unauthTeeConnection = new Connection(
+      params.teeHttpUrl ?? MAGICBLOCK_DEVNET_TEE_HTTP,
+      "confirmed"
+    );
+  }
+
+  async readLivePythSolUsd(): Promise<{
+    priceE8: bigint;
+    priceUsd: number;
+    publishTimeSec: number;
+  }> {
+    const info = await this.teeConnection.getAccountInfo(
+      SOL_USD_PYTH_LAZER_FEED,
+      "confirmed"
+    );
+    if (!info) {
+      throw new Error("Live Pyth Lazer SOL/USD feed unavailable on devnet-tee");
+    }
+    return decodePythLazerSolUsd(info.data);
+  }
+
+  async fetchTable(tablePda: PublicKey, layer: "L1" | "TEE" = "TEE"): Promise<TableState | null> {
+    const prog = layer === "TEE" ? this.teeProgram : this.l1Program;
+    const ns = prog.account as Record<
+      string,
+      { fetchNullable: (k: PublicKey) => Promise<Record<string, unknown> | null> }
+    >;
+    const raw = await ns.table.fetchNullable(tablePda);
+    return raw ? parseTable(raw) : null;
+  }
+
+  async fetchSeatSecret(seatPda: PublicKey): Promise<SeatSecretState | null> {
+    const ns = this.teeProgram.account as Record<
+      string,
+      { fetchNullable: (k: PublicKey) => Promise<Record<string, unknown> | null> }
+    >;
+    const raw = await ns.seatSecret.fetchNullable(seatPda);
+    return raw ? parseSeatSecret(raw) : null;
+  }
+
+  async fetchScanIntel(scanPda: PublicKey): Promise<ScanIntelState | null> {
+    const ns = this.teeProgram.account as Record<
+      string,
+      { fetchNullable: (k: PublicKey) => Promise<Record<string, unknown> | null> }
+    >;
+    const raw = await ns.scanIntel.fetchNullable(scanPda);
+    return raw ? parseScanIntel(raw) : null;
+  }
+
+  async getChipBalance(ata: PublicKey): Promise<number> {
+    const acct = await getAccount(this.l1Connection, ata, "confirmed");
+    return Number(acct.amount);
+  }
+
+  /**
+   * Creates a 1v1 Bot or PvP table on L1, joins Player B (in Bot mode), delegates
+   * all 6 PDAs in 3 batched L1 transactions, and initializes ER permissions on `devnet-tee`
+   * (transitioning `Preparing -> Sealing` with a fresh full 5s position-selection clock!).
+   */
+  async setupBotHand(params: {
+    tableId: bigint;
+    mint: PublicKey;
+    ataA: PublicKey;
+    ataB: PublicKey;
+    botAuthority: Keypair;
+    botBurner: Keypair;
+    botTeeClient: BlindCallClient;
+    isTurboReplay: boolean;
+    depositChips?: number;
+    anteChips?: number;
+    scanFeeChips?: number;
+    onProgress?: (stage: string, receipt?: ActionReceipt) => void;
+  }): Promise<{ bundle: TableBundle; receipts: ActionReceipt[]; initialPythUsd: number }> {
+    const receipts: ActionReceipt[] = [];
+    const bundle = buildTableBundle(params.tableId, params.mint, params.ataA, params.ataB);
+    const deposit = (params.depositChips ?? DEFAULT_DEPOSIT_CHIPS) * CHIP_UNIT;
+    const ante = (params.anteChips ?? DEFAULT_ANTE_CHIPS) * CHIP_UNIT;
+    const scanFee = (params.scanFeeChips ?? DEFAULT_SCAN_FEE_CHIPS) * CHIP_UNIT;
+
+    const livePyth = await this.readLivePythSolUsd();
+    params.onProgress?.("Creating escrow table on Solana Devnet...");
+
+    const createIx = await this.l1Program.methods
+      .createTable(
+        new BN(params.tableId.toString()),
+        this.burner.publicKey,
+        new BN(deposit),
+        new BN(ante),
+        new BN(scanFee),
+        params.isTurboReplay,
+        true,
+        new BN(livePyth.priceE8.toString())
+      )
+      .accountsPartial({
+        authorityA: this.authority.publicKey,
+        mint: params.mint,
+        authorityAAta: params.ataA,
+        table: bundle.tablePda,
+        vaultAuth: bundle.vaultAuthPda,
+        tableVault: bundle.tableVaultPda,
+        seatSecretA: bundle.seatAPda,
+        scanIntelA: bundle.scanAPda,
+        priceFeed: bundle.priceFeedPda,
+        tokenProgram: TOKEN_PROGRAM_ID,
+        systemProgram: SystemProgram.programId,
+      })
+      .instruction();
+
+    const joinIx = await params.botTeeClient.l1Program.methods
+      .joinTable(params.botBurner.publicKey)
+      .accountsPartial({
+        authorityB: params.botAuthority.publicKey,
+        table: bundle.tablePda,
+        authorityBAta: params.ataB,
+        tableVault: bundle.tableVaultPda,
+        seatSecretB: bundle.seatBPda,
+        scanIntelB: bundle.scanBPda,
+        tokenProgram: TOKEN_PROGRAM_ID,
+        systemProgram: SystemProgram.programId,
+      })
+      .instruction();
+
+    // Send create_table + join_table in two clean L1 txs (avoids legacy tx size overflow)
+    const rCreate = await sendSignedTx(
+      this.l1Connection,
+      [createIx],
+      this.authority,
+      [this.authority],
+      false
+    );
+    const recCreate: ActionReceipt = {
+      step: "create_table",
+      layer: "L1",
+      ...rCreate,
+      timestamp: Date.now(),
+    };
+    receipts.push(recCreate);
+    params.onProgress?.("Seating authenticated Onchain Bot...", recCreate);
+
+    const rJoin = await sendSignedTx(
+      this.l1Connection,
+      [joinIx],
+      params.botAuthority,
+      [params.botAuthority],
+      false
+    );
+    const recJoin: ActionReceipt = {
+      step: "join_table",
+      layer: "L1",
+      ...rJoin,
+      timestamp: Date.now(),
+    };
+    receipts.push(recJoin);
+    params.onProgress?.("Delegating 6 PDAs to Intel TDX enclave...", recJoin);
+
+    // Batch delegations in pairs (3 concurrent L1 txs instead of 6 sequential!)
+    const pairs: Array<Array<[string, Record<string, unknown>, PublicKey]>> = [
+      [
+        ["Table", { table: {} }, bundle.tablePda],
+        ["PriceFeed", { priceFeed: {} }, bundle.priceFeedPda],
+      ],
+      [
+        ["SeatSecretA", { seatSecretA: {} }, bundle.seatAPda],
+        ["ScanIntelA", { scanIntelA: {} }, bundle.scanAPda],
+      ],
+      [
+        ["SeatSecretB", { seatSecretB: {} }, bundle.seatBPda],
+        ["ScanIntelB", { scanIntelB: {} }, bundle.scanBPda],
+      ],
+    ];
+
+    const delegateReceipts = await Promise.all(
+      pairs.map(async (pair, idx) => {
+        const ixs = await Promise.all(
+          pair.map(([, kindArg, pda]) =>
+            this.l1Program.methods
+              .delegatePda(
+                kindArg,
+                new BN(params.tableId.toString()),
+                bundle.tablePda,
+                DEVNET_TEE_VALIDATOR
+              )
+              .accountsPartial({ payer: this.authority.publicKey, pda })
+              .instruction()
+          )
+        );
+        const res = await sendSignedTx(
+          this.l1Connection,
+          ixs,
+          this.authority,
+          [this.authority],
+          false
+        );
+        return {
+          step: `delegate_batch_${idx + 1}`,
+          layer: "L1" as const,
+          ...res,
+          timestamp: Date.now(),
+        };
+      })
+    );
+    receipts.push(...delegateReceipts);
+
+    params.onProgress?.("Syncing private Intel TDX enclave...");
+    // Wait until TEE validator observes all 6 delegated PDAs (batches 1..3 ran concurrently)
+    for (let i = 0; i < 25; i++) {
+      const infos = await this.teeConnection
+        .getMultipleAccountsInfo([
+          bundle.tablePda,
+          bundle.priceFeedPda,
+          bundle.seatAPda,
+          bundle.scanAPda,
+          bundle.seatBPda,
+          bundle.scanBPda,
+        ])
+        .catch(() => null);
+      if (infos && infos.every((acct) => acct !== null)) break;
+      await new Promise((r) => setTimeout(r, 350));
+    }
+
+    params.onProgress?.("Sealing Intel TDX ACL permissions...");
+    // Initialize ER permissions for BOTH seats -> triggers Preparing -> Sealing!
+    const permARec = await this.initSeatPermissions(bundle, 0);
+    receipts.push(permARec);
+    const permBRec = await params.botTeeClient.initSeatPermissions(bundle, 1);
+    receipts.push(permBRec);
+
+    await new Promise((r) => setTimeout(r, 250));
+    params.onProgress?.("Ready — 5s Position Selection Active!", permBRec);
+
+    return { bundle, receipts, initialPythUsd: livePyth.priceUsd };
+  }
+
+  async initSeatPermissions(bundle: TableBundle, seatIdx: 0 | 1): Promise<ActionReceipt> {
+    const ix = await this.teeProgram.methods
+      .initSeatPermissions(seatIdx)
+      .accountsPartial({
+        table: bundle.tablePda,
+        seatSecret: seatIdx === 0 ? bundle.seatAPda : bundle.seatBPda,
+        scanIntel: seatIdx === 0 ? bundle.scanAPda : bundle.scanBPda,
+        seatPermission: seatIdx === 0 ? bundle.seatPermA : bundle.seatPermB,
+        scanPermission: seatIdx === 0 ? bundle.scanPermA : bundle.scanPermB,
+        ephemeralVault: EPHEMERAL_VAULT_ID,
+        magicProgram: MAGIC_PROGRAM_ID,
+        permissionProgram: PERMISSION_PROGRAM_ID,
+      })
+      .instruction();
+    const res = await sendSignedTx(
+      this.teeConnection,
+      [ix],
+      this.burner,
+      [this.burner],
+      true
+    );
+    return {
+      step: `init_permissions_${seatIdx === 0 ? "A" : "B"}`,
+      layer: "TEE",
+      ...res,
+      timestamp: Date.now(),
+    };
+  }
+
+  async sealHand(
+    bundle: TableBundle,
+    seatIdx: 0 | 1,
+    side: PositionSide,
+    leverage: LeverageTier,
+    isTurboReplay: boolean
+  ): Promise<ActionReceipt> {
+    const ix = await this.teeProgram.methods
+      .sealHand(side, leverage)
+      .accountsPartial({
+        signer: this.burner.publicKey,
+        table: bundle.tablePda,
+        seatSecret: seatIdx === 0 ? bundle.seatAPda : bundle.seatBPda,
+        priceFeed: bundle.priceFeedPda,
+        pythOracle: isTurboReplay ? OPT_NONE : SOL_USD_PYTH_LAZER_FEED,
+      })
+      .instruction();
+    const res = await sendSignedTx(
+      this.teeConnection,
+      [ix],
+      this.burner,
+      [this.burner],
+      true
+    );
+    return { step: "seal_hand", layer: "TEE", ...res, timestamp: Date.now() };
+  }
+
+  async tickMarket(
+    bundle: TableBundle,
+    isTurboReplay: boolean,
+    turboPriceE8?: bigint
+  ): Promise<ActionReceipt> {
+    const ix = await this.teeProgram.methods
+      .tickMarket(isTurboReplay && turboPriceE8 ? new BN(turboPriceE8.toString()) : null)
+      .accountsPartial({
+        signer: isTurboReplay ? this.burner.publicKey : OPT_NONE,
+        table: bundle.tablePda,
+        seatSecretA: bundle.seatAPda,
+        seatSecretB: bundle.seatBPda,
+        priceFeed: bundle.priceFeedPda,
+        pythOracle: isTurboReplay ? OPT_NONE : SOL_USD_PYTH_LAZER_FEED,
+      })
+      .instruction();
+    const res = await sendSignedTx(
+      this.teeConnection,
+      [ix],
+      this.burner,
+      [this.burner],
+      true
+    );
+    return { step: "tick_market", layer: "TEE", ...res, timestamp: Date.now() };
+  }
+
+  private cleanupAccounts(bundle: TableBundle, include: boolean) {
+    if (!include) {
+      return {
+        magicContext: OPT_NONE,
+        magicProgram: OPT_NONE,
+        tableVault: OPT_NONE,
+        vaultAuth: OPT_NONE,
+        authorityAAta: OPT_NONE,
+        authorityBAta: OPT_NONE,
+        ephemeralVault: OPT_NONE,
+        permissionProgram: OPT_NONE,
+        seatPermA: OPT_NONE,
+        seatPermB: OPT_NONE,
+        scanPermA: OPT_NONE,
+        scanPermB: OPT_NONE,
+      };
+    }
+    return {
+      magicContext: MAGIC_CONTEXT_ID,
+      magicProgram: MAGIC_PROGRAM_ID,
+      tableVault: bundle.tableVaultPda,
+      vaultAuth: bundle.vaultAuthPda,
+      authorityAAta: bundle.ataA,
+      authorityBAta: bundle.ataB,
+      ephemeralVault: EPHEMERAL_VAULT_ID,
+      permissionProgram: PERMISSION_PROGRAM_ID,
+      seatPermA: bundle.seatPermA,
+      seatPermB: bundle.seatPermB,
+      scanPermA: bundle.scanPermA,
+      scanPermB: bundle.scanPermB,
+    };
+  }
+
+  async raise(bundle: TableBundle, amountBaseUnits: number): Promise<ActionReceipt> {
+    const ix = await this.teeProgram.methods
+      .playerAction({ raise: { amount: new BN(amountBaseUnits) } })
+      .accountsPartial({
+        signer: this.burner.publicKey,
+        table: bundle.tablePda,
+        seatSecretA: bundle.seatAPda,
+        seatSecretB: bundle.seatBPda,
+        scanIntelA: bundle.scanAPda,
+        scanIntelB: bundle.scanBPda,
+        priceFeed: bundle.priceFeedPda,
+        ...this.cleanupAccounts(bundle, false),
+      })
+      .instruction();
+    const res = await sendSignedTx(this.teeConnection, [ix], this.burner, [this.burner], true);
+    return { step: "raise", layer: "TEE", ...res, timestamp: Date.now() };
+  }
+
+  async call(bundle: TableBundle): Promise<ActionReceipt> {
+    const ix = await this.teeProgram.methods
+      .playerAction({ call: {} })
+      .accountsPartial({
+        signer: this.burner.publicKey,
+        table: bundle.tablePda,
+        seatSecretA: bundle.seatAPda,
+        seatSecretB: bundle.seatBPda,
+        scanIntelA: bundle.scanAPda,
+        scanIntelB: bundle.scanBPda,
+        priceFeed: bundle.priceFeedPda,
+        ...this.cleanupAccounts(bundle, false),
+      })
+      .instruction();
+    const res = await sendSignedTx(this.teeConnection, [ix], this.burner, [this.burner], true);
+    return { step: "call", layer: "TEE", ...res, timestamp: Date.now() };
+  }
+
+  async fold(bundle: TableBundle): Promise<ActionReceipt> {
+    const ix = await this.teeProgram.methods
+      .playerAction({ fold: {} })
+      .accountsPartial({
+        signer: this.burner.publicKey,
+        table: bundle.tablePda,
+        seatSecretA: bundle.seatAPda,
+        seatSecretB: bundle.seatBPda,
+        scanIntelA: bundle.scanAPda,
+        scanIntelB: bundle.scanBPda,
+        priceFeed: bundle.priceFeedPda,
+        ...this.cleanupAccounts(bundle, true),
+      })
+      .instruction();
+    const res = await sendSignedTx(this.teeConnection, [ix], this.burner, [this.burner], true);
+    return { step: "fold", layer: "TEE", ...res, timestamp: Date.now() };
+  }
+
+  async scanOpponent(bundle: TableBundle, scannerSeat: 0 | 1): Promise<ActionReceipt> {
+    const targetSeatPda = scannerSeat === 0 ? bundle.seatBPda : bundle.seatAPda;
+    const targetScanPda = scannerSeat === 0 ? bundle.scanBPda : bundle.scanAPda;
+    const targetScanPerm = scannerSeat === 0 ? bundle.scanPermB : bundle.scanPermA;
+    const ix = await this.teeProgram.methods
+      .scanOpponent()
+      .accountsPartial({
+        signer: this.burner.publicKey,
+        table: bundle.tablePda,
+        targetSeatSecret: targetSeatPda,
+        targetScanIntel: targetScanPda,
+        scanPermission: targetScanPerm,
+        ephemeralVault: EPHEMERAL_VAULT_ID,
+        magicProgram: MAGIC_PROGRAM_ID,
+        permissionProgram: PERMISSION_PROGRAM_ID,
+      })
+      .instruction();
+    const res = await sendSignedTx(this.teeConnection, [ix], this.burner, [this.burner], true);
+    return { step: "scan_opponent", layer: "TEE", ...res, timestamp: Date.now() };
+  }
+
+  async flipSides(
+    bundle: TableBundle,
+    seatIdx: 0 | 1,
+    isTurboReplay: boolean
+  ): Promise<ActionReceipt> {
+    const ix = await this.teeProgram.methods
+      .flipSides()
+      .accountsPartial({
+        signer: this.burner.publicKey,
+        table: bundle.tablePda,
+        seatSecret: seatIdx === 0 ? bundle.seatAPda : bundle.seatBPda,
+        priceFeed: bundle.priceFeedPda,
+        pythOracle: isTurboReplay ? OPT_NONE : SOL_USD_PYTH_LAZER_FEED,
+      })
+      .instruction();
+    const res = await sendSignedTx(this.teeConnection, [ix], this.burner, [this.burner], true);
+    return { step: "flip_sides", layer: "TEE", ...res, timestamp: Date.now() };
+  }
+
+  async showdown(bundle: TableBundle, isTurboReplay: boolean): Promise<ActionReceipt> {
+    const ix = await this.teeProgram.methods
+      .showdown()
+      .accountsPartial({
+        payer: this.burner.publicKey,
+        table: bundle.tablePda,
+        seatSecretA: bundle.seatAPda,
+        seatSecretB: bundle.seatBPda,
+        scanIntelA: bundle.scanAPda,
+        scanIntelB: bundle.scanBPda,
+        priceFeed: bundle.priceFeedPda,
+        pythOracle: isTurboReplay ? OPT_NONE : SOL_USD_PYTH_LAZER_FEED,
+        ...this.cleanupAccounts(bundle, true),
+      })
+      .instruction();
+    const res = await sendSignedTx(this.teeConnection, [ix], this.burner, [this.burner], true);
+    return { step: "showdown", layer: "TEE", ...res, timestamp: Date.now() };
+  }
+
+  async probePrivacyProof(bundle: TableBundle): Promise<PrivacyProofSnapshot> {
+    const [aReadsA, aReadsB, pubA, pubB] = await Promise.all([
+      probeTeeAccountRead(this.teeConnection, bundle.seatAPda),
+      probeTeeAccountRead(this.teeConnection, bundle.seatBPda),
+      probeTeeAccountRead(this.unauthTeeConnection, bundle.seatAPda),
+      probeTeeAccountRead(this.unauthTeeConnection, bundle.seatBPda),
+    ]);
+    return {
+      playerAReadsSeatA: aReadsA.readable,
+      playerAReadsSeatB: aReadsB.readable,
+      publicReadsSeatA: pubA.readable,
+      publicReadsSeatB: pubB.readable,
+      checkedAt: Date.now(),
+    };
+  }
+
+  async waitForL1Settlement(
+    bundle: TableBundle,
+    startedAtMs: number
+  ): Promise<{ table: TableState; proof: SettlementProof }> {
+    for (let i = 0; i < 30; i++) {
+      try {
+        const info = await this.l1Connection.getAccountInfo(bundle.tablePda, "confirmed");
+        if (info && info.owner.equals(BLIND_CALL_PROGRAM_ID)) {
+          const table = await this.fetchTable(bundle.tablePda, "L1");
+          if (table?.settled) {
+            const tx = await findL1SettlementTx(
+              this.l1Connection,
+              bundle.tablePda,
+              startedAtMs
+            ).catch(() => null);
+            const [balAAfter, balBAfter, vaultAfter] = await Promise.all([
+              this.getChipBalance(bundle.ataA),
+              this.getChipBalance(bundle.ataB),
+              this.getChipBalance(bundle.tableVaultPda),
+            ]);
+            return {
+              table,
+              proof: {
+                settledVia: "magic_action",
+                l1Signature: tx?.signature ?? "",
+                slot: tx?.slot ?? null,
+                blockTime: tx?.blockTime ?? null,
+                durationMs: Date.now() - startedAtMs,
+                balAAfter,
+                balBAfter,
+                vaultAfter,
+              },
+            };
+          }
+          if (i >= 12) {
+            const claimIx = await this.l1Program.methods
+              .claimPayout()
+              .accountsPartial({
+                table: bundle.tablePda,
+                vaultAuth: bundle.vaultAuthPda,
+                tableVault: bundle.tableVaultPda,
+                authorityAAta: bundle.ataA,
+                authorityBAta: bundle.ataB,
+                tokenProgram: TOKEN_PROGRAM_ID,
+              })
+              .instruction();
+            const res = await sendSignedTx(
+              this.l1Connection,
+              [claimIx],
+              this.authority,
+              [this.authority],
+              false
+            );
+            const settledTable = (await this.fetchTable(bundle.tablePda, "L1"))!;
+            const [balAAfter, balBAfter, vaultAfter] = await Promise.all([
+              this.getChipBalance(bundle.ataA),
+              this.getChipBalance(bundle.ataB),
+              this.getChipBalance(bundle.tableVaultPda),
+            ]);
+            return {
+              table: settledTable,
+              proof: {
+                settledVia: "claim_payout_fallback",
+                l1Signature: res.signature,
+                slot: null,
+                blockTime: Math.floor(Date.now() / 1000),
+                durationMs: Date.now() - startedAtMs,
+                balAAfter,
+                balBAfter,
+                vaultAfter,
+              },
+            };
+          }
+        }
+      } catch {
+        // continue polling
+      }
+      await new Promise((r) => setTimeout(r, 800));
+    }
+    throw new Error("Timed out waiting for L1 settlement");
+  }
+}

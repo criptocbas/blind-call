@@ -49,7 +49,6 @@ pub fn read_pyth_lazer_sol_usd(oracle_info: &AccountInfo, now_unix_secs: i64) ->
 
 /// Strictly separated authoritative price resolver for active gameplay:
 /// - **LIVE MODE (`is_turbo_replay == false`):** REQUIRES valid, fresh `ENYwebB...` Pyth Lazer account.
-///   Never silently falls back to `PriceFeed` during live play!
 /// - **TURBO REPLAY MODE (`is_turbo_replay == true`):** Strictly reads table's delegated `PriceFeed` PDA.
 pub fn resolve_authoritative_price(
     is_turbo_replay: bool,
@@ -67,19 +66,37 @@ pub fn resolve_authoritative_price(
     Ok(price_e8)
 }
 
-/// Explicit outage-safe price resolver used ONLY at `showdown` (after hand expiration):
-/// - In LIVE mode, tries the live Pyth Lazer feed first. If an oracle outage causes
-///   `StaleOraclePrice`, safely settles using the last verified live price recorded during
-///   the hand (`last_verified_price_e8`) so user funds can NEVER be frozen by an oracle outage.
-/// - In TURBO REPLAY mode, uses `price_feed.price_e8`.
+/// Deterministic finish-line price resolver used ONLY at `showdown` (once `now_ms >= phase_ends_at_ms`):
+///
+/// 1. **Anti-Snipe Delayed Showdown Lock (both Live & Turbo):**
+///    If `showdown` is called > 2s after `phase_ends_at_ms` AND an authoritative tick was already
+///    recorded within the final 3 seconds before `phase_ends_at_ms`, deterministically lock settlement
+///    to `last_verified_price_e8` so a losing player cannot stall showdown hoping for a post-expiry bounce!
+/// 2. **Strict Live Oracle Account Verification:**
+///    In LIVE mode, `pyth_oracle` MUST still be the genuine `ENYwebB...` account owned by `PriCems...`
+///    (wrong key / wrong owner ALWAYS fails — never silently falls back!).
+/// 3. **Explicit Stale-Oracle Outage Fallback:**
+///    If and ONLY IF the genuine Pyth oracle returns `StaleOraclePrice` (live feed outage),
+///    safely settle using `last_verified_price_e8` so user funds can NEVER freeze.
 pub fn resolve_showdown_price(
     is_turbo_replay: bool,
     price_feed: &PriceFeed,
     pyth_oracle: Option<&AccountInfo>,
     last_verified_price_e8: i64,
+    last_tick_at_ms: i64,
+    phase_ends_at_ms: i64,
     now_unix_secs: i64,
 ) -> Result<i64> {
+    let now_ms = now_unix_secs.saturating_mul(1_000);
+    let delay_ms = now_ms.saturating_sub(phase_ends_at_ms);
+    let finish_line_captured = last_verified_price_e8 > 0
+        && last_tick_at_ms > 0
+        && phase_ends_at_ms.saturating_sub(last_tick_at_ms) <= 3_000;
+
     if is_turbo_replay {
+        if delay_ms > 2_000 && finish_line_captured {
+            return Ok(last_verified_price_e8);
+        }
         return Ok(if price_feed.price_e8 > 0 {
             price_feed.price_e8
         } else {
@@ -87,13 +104,30 @@ pub fn resolve_showdown_price(
         });
     }
 
-    match pyth_oracle {
-        Some(oracle_info) => match read_pyth_lazer_sol_usd(oracle_info, now_unix_secs) {
-            Ok((price_e8, _)) => Ok(price_e8),
-            Err(_) if last_verified_price_e8 > 0 => Ok(last_verified_price_e8),
-            Err(e) => Err(e),
-        },
-        None if last_verified_price_e8 > 0 => Ok(last_verified_price_e8),
-        None => err!(BlindCallError::LiveOracleRequired),
+    // LIVE mode: validate genuine oracle account strictly (never accept forged/missing account!)
+    let oracle_info = pyth_oracle.ok_or(BlindCallError::LiveOracleRequired)?;
+    require_keys_eq!(
+        oracle_info.key(),
+        SOL_USD_PYTH_LAZER_FEED,
+        BlindCallError::InvalidOracleAccount
+    );
+    require_keys_eq!(
+        *oracle_info.owner,
+        PYTH_LAZER_ORACLE_PROGRAM_ID,
+        BlindCallError::InvalidOracleAccount
+    );
+
+    // Delayed showdown anti-snipe lock: if finish-line tick was captured within final 3s, use it!
+    if delay_ms > 2_000 && finish_line_captured {
+        return Ok(last_verified_price_e8);
+    }
+
+    // Fresh live Pyth reading, with fallback STRICTLY limited to StaleOraclePrice outage
+    match read_pyth_lazer_sol_usd(oracle_info, now_unix_secs) {
+        Ok((price_e8, _)) => Ok(price_e8),
+        Err(e) if e == error!(BlindCallError::StaleOraclePrice) && last_verified_price_e8 > 0 => {
+            Ok(last_verified_price_e8)
+        }
+        Err(e) => Err(e),
     }
 }

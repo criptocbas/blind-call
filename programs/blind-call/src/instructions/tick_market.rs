@@ -105,6 +105,7 @@ pub fn handle_tick_market(ctx: Context<TickMarket>, turbo_price_e8: Option<i64>)
         }
         table.start_price_e8 = current_price;
         table.last_price_e8 = current_price;
+        table.last_tick_at_ms = now_ms;
         table.phase = Phase::Street1;
         table.hand_started_at_ms = now_ms;
         table.phase_ends_at_ms = now_ms.saturating_add(HAND_DURATION_MS);
@@ -134,6 +135,7 @@ pub fn handle_tick_market(ctx: Context<TickMarket>, turbo_price_e8: Option<i64>)
     }
 
     table.last_price_e8 = current_price;
+    table.last_tick_at_ms = now_ms;
 
     // Mark both private positions — Silent In-TEE Liquidations happen ONLY inside SeatSecret!
     mark_seat(seat_a, current_price, now_ms, now_slot)?;

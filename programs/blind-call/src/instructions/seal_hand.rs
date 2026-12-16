@@ -78,6 +78,7 @@ pub fn handle_seal_hand(ctx: Context<SealHand>, side: i8, leverage: u16) -> Resu
 
         table.start_price_e8 = start_price;
         table.last_price_e8 = start_price;
+        table.last_tick_at_ms = now_ms;
         table.phase = Phase::Street1;
         table.hand_started_at_ms = now_ms;
         table.phase_ends_at_ms = now_ms.saturating_add(HAND_DURATION_MS);

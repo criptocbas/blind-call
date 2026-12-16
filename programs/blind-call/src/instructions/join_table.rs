@@ -100,7 +100,6 @@ pub fn handle_join_table(ctx: Context<JoinTable>, approved_signer_b: Pubkey) -> 
         )?;
     }
 
-    let now_ms = Clock::get()?.unix_timestamp.saturating_mul(1_000);
     let table_key = table.key();
     let ante = table.ante;
 
@@ -114,8 +113,9 @@ pub fn handle_join_table(ctx: Context<JoinTable>, approved_signer_b: Pubkey) -> 
     table.debit_to_pot(SEAT_B, ante)?;
     table.assert_in_hand_solvency()?;
 
-    table.phase = Phase::Sealing;
-    table.phase_ends_at_ms = now_ms.saturating_add(SEAL_WINDOW_MS);
+    // Enter Preparing phase: 5s Sealing timer ONLY starts once both seats finish ER permission setup!
+    table.phase = Phase::Preparing;
+    table.phase_ends_at_ms = 0;
 
     let seat_b = &mut ctx.accounts.seat_secret_b;
     seat_b.table = table_key;

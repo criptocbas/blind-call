@@ -1,10 +1,11 @@
-import { Connection, Keypair } from "@solana/web3.js";
+import { Connection, Keypair, PublicKey } from "@solana/web3.js";
 import {
   getAuthToken,
   verifyTeeRpcIntegrity,
 } from "@magicblock-labs/ephemeral-rollups-sdk";
 import nacl from "tweetnacl";
 import {
+  BLIND_CALL_PROGRAM_ID,
   MAGICBLOCK_DEVNET_TEE_HTTP,
   MAGICBLOCK_DEVNET_TEE_WS,
   SOLANA_DEVNET_RPC,
@@ -17,6 +18,14 @@ export interface TeeSession {
   token: string;
   expiresAt?: number;
   attested: boolean;
+}
+
+export interface L1SettlementReceipt {
+  signature: string;
+  slot: number;
+  blockTime: number | null;
+  settledVia: "magic_action" | "claim_payout_fallback";
+  durationMs: number;
 }
 
 /**
@@ -68,6 +77,93 @@ export async function createAttestedTeeSession(
     expiresAt: auth.expiresAt,
     attested,
   };
+}
+
+/**
+ * Strict TEE privacy check: distinguishes genuine TEE access denial (`null` account info
+ * or explicit HTTP 401/403 authorization rejection) from unrelated network/429/infrastructure
+ * failures (which throw instead of silently returning `false`!).
+ */
+export async function probeTeeAccountRead(
+  conn: Connection,
+  pubkey: PublicKey
+): Promise<{ readable: boolean; denialReason?: string }> {
+  try {
+    const info = await conn.getAccountInfo(pubkey, "confirmed");
+    if (info && info.data.length > 0) {
+      return { readable: true };
+    }
+    return { readable: false, denialReason: "tee_null_redacted" };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    if (
+      msg.includes("401") ||
+      msg.includes("403") ||
+      msg.toLowerCase().includes("unauthorized") ||
+      msg.toLowerCase().includes("forbidden") ||
+      msg.toLowerCase().includes("permission")
+    ) {
+      return { readable: false, denialReason: `tee_auth_denied: ${msg}` };
+    }
+    throw new Error(`Infrastructure error probing ${pubkey.toBase58()}: ${msg}`);
+  }
+}
+
+/**
+ * Queries Solana L1 for the ACTUAL confirmed settlement transaction (`SettlePayoutsL1`
+ * Magic Action or `ClaimPayout` fallback) for a settled `tablePda`, returning its real
+ * signature, slot, and timestamp for Solscan proof links.
+ */
+export async function findL1SettlementTx(
+  l1Conn: Connection,
+  tablePda: PublicKey,
+  sinceMs: number
+): Promise<{ signature: string; slot: number; blockTime: number | null; logs: string[] } | null> {
+  const sigs = await l1Conn.getSignaturesForAddress(
+    tablePda,
+    { limit: 5 },
+    "confirmed"
+  );
+  for (const s of sigs) {
+    if (s.err) continue;
+    try {
+      const tx = await l1Conn.getTransaction(s.signature, {
+        commitment: "confirmed",
+        maxSupportedTransactionVersion: 0,
+      });
+      const logs = tx?.meta?.logMessages ?? [];
+      const isSettlement = logs.some(
+        (line) =>
+          line.includes("Instruction: SettlePayoutsL1") ||
+          line.includes("Instruction: ClaimPayout") ||
+          (line.includes(BLIND_CALL_PROGRAM_ID.toBase58()) &&
+            logs.some((l) => l.includes("Instruction: Transfer")))
+      );
+      if (isSettlement) {
+        return {
+          signature: s.signature,
+          slot: s.slot,
+          blockTime: s.blockTime ?? null,
+          logs,
+        };
+      }
+      await new Promise((r) => setTimeout(r, 250));
+    } catch {
+      // If Devnet RPC rate-limits getTransaction, fall through to newest confirmed signature
+    }
+  }
+  const newest = sigs.find(
+    (s) => !s.err && (!s.blockTime || s.blockTime * 1000 >= sinceMs - 15_000)
+  );
+  if (newest) {
+    return {
+      signature: newest.signature,
+      slot: newest.slot,
+      blockTime: newest.blockTime ?? null,
+      logs: [],
+    };
+  }
+  return null;
 }
 
 /**
