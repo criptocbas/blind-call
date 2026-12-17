@@ -1,0 +1,375 @@
+{
+  "label": "live",
+  "issues": [],
+  "sponsorships": 1,
+  "practice": {
+    "requests": 12,
+    "externalAssets": [
+      "fonts.googleapis.com",
+      "fonts.gstatic.com",
+      "fonts.gstatic.com"
+    ],
+    "forbidden": [],
+    "sockets": 0,
+    "end": {
+      "hands": [],
+      "overflow": 0,
+      "react": true
+    }
+  },
+  "hands": [
+    {
+      "mode": "guided",
+      "action": "bluff",
+      "source": "lobby",
+      "touch": false,
+      "prepMs": 12913,
+      "badge": "GUIDED GHOST DEMO",
+      "elapsedMs": 52194,
+      "testid": "showdown-modal",
+      "via": "magic_action",
+      "vault": "0",
+      "balanceA": "2015000000",
+      "balanceB": "1985000000",
+      "net": "15000000",
+      "outcome": "ghostPot",
+      "text": "♠ BLIND CALL　 /　 VEX-09 FOLDED\nGHOST POT\nVICTORY\nPOSITION\n−100%\nNET PROFIT\n+$15\n\n▲ LONG · 1000X · LIQ · $115 returned\n\nGUIDED GHOST · SCRIPTED DEMO · DEMO CHIPS",
+      "href": "https://solscan.io/tx/46MksYcqa9q2nzPpSVywXfjiaH7xHBw6KFrmARRHZzQmzeiwrcTz1rajzK6EzPseUzR7CCE62KNqRCv76s2muTuQ?cluster=devnet",
+      "sync": {
+        "authoritativeTicksConfirmed": 6,
+        "authoritativeTicksFailed": 0,
+        "avgTickIntervalMs": 4527,
+        "maxTickGapMs": 7350,
+        "avgTickLatencyMs": 2136,
+        "visualVsAuthMaxDivergenceBps": null,
+        "visualVsAuthLastDivergenceBps": null,
+        "atomicSnapshotsFetched": 40,
+        "syncChecksPassed": 36,
+        "syncDiscrepanciesDetected": 0,
+        "lastSyncSlot": 1072513802
+      },
+      "counter": {
+        "opponentScanExecutedAtMs": 1797483177000,
+        "scanDetectedAtMs": 1797483178481,
+        "scanDetectionLatencyMs": 1481,
+        "remainingWindowAtNotificationMs": 1519,
+        "flipSubmittedAtMs": null,
+        "humanReactionMs": null,
+        "flipConfirmedAtMs": null,
+        "flipConfirmLatencyMs": null,
+        "totalScanToFlipConfirmMs": null,
+        "counterFlipSucceeded": null,
+        "classification": "expired_without_flip",
+        "uiNotificationAtMs": null,
+        "uiActionableAtMs": null,
+        "usableWindowMs": null,
+        "uiReactionMs": null
+      }
+    }
+  ],
+  "before": 14.1255,
+  "program": "3P9KAHk8wpwxy6sRS6HGH8WAmVpSFaHZNLCb3S5izb8h",
+  "outage": {
+    "blocked": 0,
+    "console503": 0
+  },
+  "funding": {
+    "fundSig": "67Z7kcKtecDnhNmwBbBYoHYa1VEpdmDJjSgf89f4vrUFH38bm57z3ZgGebuiogtL6PTQWuWWHeSmfK3LquMRUcq1",
+    "ataA": "2XC942sn7mJ6SZntSagF3SHESdEfmkJU7jZ8WKz6tMYq",
+    "ataB": "F7E1dT9QGVtxbrK7WcMEYvcpmssUVpV7yx3tg3mbLccQ",
+    "mint": "BBmywE7SZdgWuEydttT8eSQg38CLmmnMfpbxcFZhVPke"
+  },
+  "audit": {
+    "hands": [
+      {
+        "table": "179748315992877",
+        "mode": "guided_ghost",
+        "turbo": true,
+        "stages": [
+          "seal_1000x",
+          "adverse_wick",
+          "recovery",
+          "bluff_ready",
+          "awaiting_fold",
+          "completed"
+        ],
+        "marks": [
+          {
+            "sequence": 0,
+            "slot": 1072511206,
+            "at": 1797483168000,
+            "priceE8": 5550303544,
+            "side": 1,
+            "leverage": 1000,
+            "pnlBps": 0,
+            "ghost": false
+          },
+          {
+            "sequence": 1,
+            "slot": 1072511343,
+            "at": 1797483169000,
+            "priceE8": 5548360938,
+            "side": 1,
+            "leverage": 1000,
+            "pnlBps": -3499,
+            "ghost": false
+          },
+          {
+            "sequence": 2,
+            "slot": 1072511354,
+            "at": 1797483169000,
+            "priceE8": 5548360938,
+            "side": 1,
+            "leverage": 1000,
+            "pnlBps": -3499,
+            "ghost": false
+          },
+          {
+            "sequence": 3,
+            "slot": 1072511492,
+            "at": 1797483171000,
+            "priceE8": 5542255604,
+            "side": 1,
+            "leverage": 1000,
+            "pnlBps": -10000,
+            "ghost": true
+          },
+          {
+            "sequence": 4,
+            "slot": 1072511505,
+            "at": 1797483171000,
+            "priceE8": 5542255604,
+            "side": 1,
+            "leverage": 1000,
+            "pnlBps": -10000,
+            "ghost": true
+          },
+          {
+            "sequence": 5,
+            "slot": 1072511714,
+            "at": 1797483173000,
+            "priceE8": 5543088149,
+            "side": 1,
+            "leverage": 1000,
+            "pnlBps": -10000,
+            "ghost": true
+          },
+          {
+            "sequence": 6,
+            "slot": 1072511724,
+            "at": 1797483173000,
+            "priceE8": 5543088149,
+            "side": 1,
+            "leverage": 1000,
+            "pnlBps": -10000,
+            "ghost": true
+          },
+          {
+            "sequence": 7,
+            "slot": 1072512122,
+            "at": 1797483177000,
+            "priceE8": 5548360938,
+            "side": 1,
+            "leverage": 1000,
+            "pnlBps": -10000,
+            "ghost": true
+          },
+          {
+            "sequence": 8,
+            "slot": 1072512233,
+            "at": 1797483177000,
+            "priceE8": 5548360938,
+            "side": 1,
+            "leverage": 1000,
+            "pnlBps": -10000,
+            "ghost": true
+          },
+          {
+            "sequence": 9,
+            "slot": 1072512912,
+            "at": 1797483182000,
+            "priceE8": 5553911241,
+            "side": 1,
+            "leverage": 1000,
+            "pnlBps": -10000,
+            "ghost": true
+          },
+          {
+            "sequence": 10,
+            "slot": 1072512962,
+            "at": 1797483182000,
+            "priceE8": 5553911241,
+            "side": 1,
+            "leverage": 1000,
+            "pnlBps": -10000,
+            "ghost": true
+          },
+          {
+            "sequence": 11,
+            "slot": 1072513465,
+            "at": 1797483190000,
+            "priceE8": 5558906514,
+            "side": 1,
+            "leverage": 1000,
+            "pnlBps": -10000,
+            "ghost": true
+          },
+          {
+            "sequence": 12,
+            "slot": 1072513618,
+            "at": 1797483190000,
+            "priceE8": 5558906514,
+            "side": 1,
+            "leverage": 1000,
+            "pnlBps": -10000,
+            "ghost": true
+          }
+        ],
+        "mounts": 1,
+        "frames": 1535,
+        "mismatches": 0,
+        "revealedSides": [
+          1,
+          0
+        ],
+        "payoutA": 115000000,
+        "depositA": 100000000
+      },
+      {
+        "table": "179748320877491",
+        "mode": "guided_ghost",
+        "turbo": true,
+        "stages": [
+          "seal_1000x",
+          "adverse_wick",
+          "recovery",
+          "bluff_ready",
+          "completed"
+        ],
+        "marks": [
+          {
+            "sequence": 0,
+            "slot": 1072515854,
+            "at": 1797483214000,
+            "priceE8": 5551413412,
+            "side": 1,
+            "leverage": 1000,
+            "pnlBps": 0,
+            "ghost": false
+          },
+          {
+            "sequence": 1,
+            "slot": 1072516217,
+            "at": 1797483216000,
+            "priceE8": 5549470417,
+            "side": 1,
+            "leverage": 1000,
+            "pnlBps": -3500,
+            "ghost": false
+          },
+          {
+            "sequence": 2,
+            "slot": 1072516241,
+            "at": 1797483216000,
+            "priceE8": 5549470417,
+            "side": 1,
+            "leverage": 1000,
+            "pnlBps": -3500,
+            "ghost": false
+          },
+          {
+            "sequence": 3,
+            "slot": 1072516661,
+            "at": 1797483223000,
+            "priceE8": 5543363863,
+            "side": 1,
+            "leverage": 1000,
+            "pnlBps": -10000,
+            "ghost": true
+          },
+          {
+            "sequence": 4,
+            "slot": 1072517075,
+            "at": 1797483223000,
+            "priceE8": 5543363863,
+            "side": 1,
+            "leverage": 1000,
+            "pnlBps": -10000,
+            "ghost": true
+          },
+          {
+            "sequence": 5,
+            "slot": 1072517259,
+            "at": 1797483229000,
+            "priceE8": 5544196575,
+            "side": 1,
+            "leverage": 1000,
+            "pnlBps": -10000,
+            "ghost": true
+          },
+          {
+            "sequence": 6,
+            "slot": 1072517515,
+            "at": 1797483229000,
+            "priceE8": 5544196575,
+            "side": 1,
+            "leverage": 1000,
+            "pnlBps": -10000,
+            "ghost": true
+          },
+          {
+            "sequence": 7,
+            "slot": 1072518171,
+            "at": 1797483237000,
+            "priceE8": 5549470417,
+            "side": 1,
+            "leverage": 1000,
+            "pnlBps": -10000,
+            "ghost": true
+          },
+          {
+            "sequence": 8,
+            "slot": 1072518282,
+            "at": 1797483237000,
+            "priceE8": 5549470417,
+            "side": 1,
+            "leverage": 1000,
+            "pnlBps": -10000,
+            "ghost": true
+          },
+          {
+            "sequence": 9,
+            "slot": 1072518563,
+            "at": 1797483241000,
+            "priceE8": 5555021831,
+            "side": 1,
+            "leverage": 1000,
+            "pnlBps": -10000,
+            "ghost": true
+          },
+          {
+            "sequence": 10,
+            "slot": 1072518682,
+            "at": 1797483241000,
+            "priceE8": 5555021831,
+            "side": 1,
+            "leverage": 1000,
+            "pnlBps": -10000,
+            "ghost": true
+          }
+        ],
+        "mounts": 1,
+        "frames": 1656,
+        "mismatches": 0,
+        "revealedSides": [
+          1,
+          -1
+        ],
+        "payoutA": 90000000,
+        "depositA": 100000000
+      }
+    ],
+    "overflow": 0,
+    "react": true
+  }
+}

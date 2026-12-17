@@ -1,0 +1,93 @@
+{
+  "program": "3P9KAHk8wpwxy6sRS6HGH8WAmVpSFaHZNLCb3S5izb8h",
+  "settlements": [
+    {
+      "outcome": "GhostPot",
+      "browserReceipt": true,
+      "address": "CzNx8fNPJdBvGWj9ZHDrrwTws4iohwqrkUzw3hS41gNy",
+      "signature": "33Mt766yTW3KTzS5TMd3WRujL65c6PhyZw8YK3gb77GQc21jERw5wASfTo2NKwwd5b7RBZ4XWxjQY4JgWgMVM37",
+      "slot": 533946553,
+      "instruction": "SettlePayoutsL1",
+      "net": -15000000,
+      "before": [
+        1900000000,
+        1900000000,
+        200000000
+      ],
+      "after": [
+        1985000000,
+        2015000000,
+        0
+      ],
+      "mode": "turbo",
+      "turbo": true,
+      "opening": 5547373909,
+      "closing": 5540962259,
+      "revealedSides": [
+        0,
+        1
+      ]
+    },
+    {
+      "outcome": "CounterFlipTrap",
+      "browserReceipt": true,
+      "address": "EAZByK4B7pkpS2SmJWNoWbTC5TVpDSidRxQHNoSEGVdi",
+      "signature": "Sqsx2ss5r5kQAtTDnycLCGQ3438AtV3H1Tf5WFwfaZq7go9jRJrXsZMEMPXRxshjZeYSn8jhr7FeKfaGn1JFZ3T",
+      "slot": 533946871,
+      "instruction": "SettlePayoutsL1",
+      "net": 30000000,
+      "before": [
+        1885000000,
+        1915000000,
+        200000000
+      ],
+      "after": [
+        2015000000,
+        1985000000,
+        0
+      ],
+      "mode": "live",
+      "turbo": false,
+      "opening": 5547369799,
+      "closing": 5543368107,
+      "revealedSides": [
+        1,
+        1
+      ]
+    },
+    {
+      "outcome": "StandardPnlWin",
+      "browserReceipt": true,
+      "address": "GjXYoQxVNp3GyM1X3M1rEmTRMmr1y8AW6KR73tbs92MF",
+      "signature": "4fQtzQDjr3ve1D66tQhPZPaJtPwHZ39wspCWguMY8vkdbPCJivNx3Sh6yeZcrey3HgNoj6okPR3VVcGs7q5fiteu",
+      "slot": 533947156,
+      "instruction": "SettlePayoutsL1",
+      "net": 10000000,
+      "before": [
+        1915000000,
+        1885000000,
+        200000000
+      ],
+      "after": [
+        2025000000,
+        1975000000,
+        0
+      ],
+      "mode": "turbo",
+      "turbo": true,
+      "opening": 5543428189,
+      "closing": 5543270242,
+      "revealedSides": [
+        1,
+        1
+      ]
+    }
+  ],
+  "funding": {
+    "signature": "3KmYGkc3CX8uLfFSh8UQnHMSnJXbjQKxwJ1Qtsz4NFPpN4wRTFf6Lr6ZcWuk9ikdqMZSm5cqnagia7w8rkpE5Ror",
+    "slot": 533946336,
+    "payer": "CbRBAijxZrSre8TZWX1VWeEJSsD4Z2foEpsn1rbAJCdZ",
+    "lamports": 751173150,
+    "fee": 5000
+  }
+}

@@ -1,0 +1,26 @@
+{
+  "label": "desktop",
+  "issues": [],
+  "sponsorships": 0,
+  "practice": {
+    "requests": 12,
+    "externalAssets": [
+      "fonts.googleapis.com",
+      "fonts.gstatic.com",
+      "fonts.gstatic.com"
+    ],
+    "forbidden": [],
+    "sockets": 0,
+    "end": {
+      "hands": [],
+      "overflow": 0,
+      "react": true
+    }
+  },
+  "hands": [],
+  "audit": {
+    "hands": [],
+    "overflow": 0,
+    "react": true
+  }
+}

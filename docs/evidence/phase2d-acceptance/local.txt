@@ -1,0 +1,82 @@
+== math ==
+test utils::math::tests::test_silent_liquidation_is_irreversible ... ok
+test utils::math::tests::test_sub_bps_precision_at_1000x ... ok
+test utils::math::tests::test_exact_liquidation_boundaries_all_three_leverages ... ok
+test utils::math::tests::test_liq_price_and_post_flip_headroom ... ok
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+== lite ==
+test test_10_shared_entry_price_and_auto_seal_timeout ... ok
+test test_03_auto_fold_timeout_on_unanswered_raise ... ok
+test test_12_cancel_table_refund_and_post_join_rejection ... ok
+test test_07_dead_read_scan_outcome ... ok
+test test_02_fold_win_and_fold_disallowed_without_raise ... ok
+test test_04_ghost_pot_wick_recovery_bluff_via_fold ... ok
+test test_08_split_pot_tie_exact_equal_pnl ... ok
+test test_01_standard_pnl_win_live_pyth_and_magic_action_settlement ... ok
+test test_14_preparing_readiness_and_delayed_showdown_anti_snipe ... ok
+test test_11_betting_locks_call_reservation_and_expiration_enforcement ... ok
+test test_05_counter_flip_trap_stale_scan_and_cumulative_flip_math ... ok
+test test_06_exposed_ghost_single_and_double_liquidation_slot_order ... ok
+test test_09_exact_liquidation_boundaries_all_three_leverages_on_sbf ... ok
+test test_16_second_sealer_immediate_entry_init_and_near_expiry_flip_determinism ... ok
+test test_17_flip_sides_atomic_dual_seat_synchronization ... ok
+test test_13_oracle_freshness_outage_handling_and_replay_separation ... ok
+test test_15_deterministic_expiration_pricing_across_delays ... ok
+test result: ok. 17 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.19s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+== sdk ==
+(pass) Phase 2C — Fixed-Point Math Parity with Rust > exact sub-bps precision at 1000x and all 3 leverage liquidation boundaries
+(pass) Phase 2C — Fixed-Point Math Parity with Rust > post-flip cumulative liquidation headroom matches Rust byte-for-byte
+(pass) Phase 2C — Gameplay State Synchronization > hydrates tick-0 lazy entry/liq prices and verifies 0-discrepancy sync [1.00ms]
+(pass) Phase 2C — Gameplay State Synchronization > detects Phase 2B stale-seat discrepancy when tick breaches LIQ without updated seat
+(pass) Phase 2C — Gameplay State Synchronization > confirms irreversible Ghost persistence during green recovery is synchronized
+(pass) Phase 2C — Guided Ghost Reliability & Competitive Mode Preservation > guided curve guarantees -14.5 bps liquidation breach and >= +15 bps recovery [1.00ms]
+(pass) Phase 2C — Guided Ghost Reliability & Competitive Mode Preservation > prevents premature completion across sealing -> adverse_wick -> recovery, then unlocks bluff [1.00ms]
+(pass) Phase 2C — Guided Ghost Reliability & Competitive Mode Preservation > ordinary competitive live & turbo modes remain 100% unconstrained by guided gates
+(pass) Phase 2C — Guided Ghost Reliability & Competitive Mode Preservation > missed critical adverse wick sample still recognizes post-wick recovery without weakening premature raise protection
+(pass) Phase 2C — Guided Ghost Reliability & Competitive Mode Preservation > failed tick submission on critical adverse wick never skips wick; retries until onchain liquidation confirms [43.00ms]
+(pass) Phase 2C — Guided Ghost Reliability & Competitive Mode Preservation > BlindCallBot stays public-price-only, calls premature raise, and folds reliably after delayed-poll recovery [18.00ms]
+(pass) Phase 2C — Counter-Flip Observability Telemetry > captures scan execution, detection latency, remaining reaction window, flip timing, and trapped/missed classification [57.00ms]
+(pass) Phase 2C — Shareable PvP Table Codes & Reconnect Storage > encodes, decodes, normalizes Crockford typos, rejects invalid checksum, and matches PDA [24.00ms]
+(pass) Phase 2C — Shareable PvP Table Codes & Reconnect Storage > persists and restores PvP reconnect session cleanly [1.00ms]
+(pass) Phase 2C Stabilization — Stall Recovery, Bounded Polling, Duplicate Prevention & Fast Scan > delayed/hung polling is bounded by rpcTimeoutMs and surfaces health stall state [84.00ms]
+(pass) Phase 2C Stabilization — Stall Recovery, Bounded Polling, Duplicate Prevention & Fast Scan > unavailable TEE table account immediately checks L1 and settles if already undelegated [43.00ms]
+(pass) Phase 2C Stabilization — Stall Recovery, Bounded Polling, Duplicate Prevention & Fast Scan > expiration during a stalled tick/poll triggers independent deadline showdown without waiting for tickBusy [33.00ms]
+(pass) Phase 2C Stabilization — Stall Recovery, Bounded Polling, Duplicate Prevention & Fast Scan > repeated transient RPC failures surface recovery controls and settle cleanly once connectivity returns [11.00ms]
+(pass) Phase 2C Stabilization — Stall Recovery, Bounded Polling, Duplicate Prevention & Fast Scan > prevents duplicate finalization and guarantees exactly-once payout settlement [57.00ms]
+(pass) Phase 2C Stabilization — Stall Recovery, Bounded Polling, Duplicate Prevention & Fast Scan > fast read-only observer detects opponent Scan well before primary 1250ms tick interval and rejects stale slots [157.00ms]
+(pass) Phase 2C Stabilization — Stall Recovery, Bounded Polling, Duplicate Prevention & Fast Scan > post-Flip dual-seat atomic mark stays strictly synchronized with 0-bps parity for both seats
+(pass) Phase 2C Stabilization — Stall Recovery, Bounded Polling, Duplicate Prevention & Fast Scan > coordinates concurrent automatic showdown (delayed success) and manual reconcileSettlement with zero overlapping operations [79.00ms]
+(pass) Phase 2C Stabilization — Stall Recovery, Bounded Polling, Duplicate Prevention & Fast Scan > coordinates failed pending automatic showdown with manual recovery across outage and reconnect [137.00ms]
+(pass) Phase 2C Stabilization — Stall Recovery, Bounded Polling, Duplicate Prevention & Fast Scan > manual reconcileSettlement joins already in-flight automatic finalizeSettlement without redundant calls [37.00ms]
+(pass) Phase 2C Stabilization — Stall Recovery, Bounded Polling, Duplicate Prevention & Fast Scan > generated JSON and TypeScript IDL artifacts stay structurally synchronized [19.00ms]
+ 25 pass
+ 0 fail
+ 221 expect() calls
+Ran 25 tests across 1 file. [2.12s]
+== frontend ==
+(pass) neither stale nor mismatched points return with the next tick [2.00ms]
+(pass) coherent same-price retry and new hand have independent histories [1.00ms]
+ 2 pass
+ 0 fail
+ 7 expect() calls
+Ran 2 tests across 1 file. [544.00ms]
+== build ==
+dist/assets/index-D91VtWgQ.css     72.34 kB │ gzip:  15.69 kB
+dist/assets/index-Cy7HfoMc.js   1,247.24 kB │ gzip: 375.61 kB
+✓ built in 10.21s
+== onboarding.log ==
+mini isolated lesson · sponsor, API, RPC, POST requests: 0
+laptop isolated lesson · sponsor, API, RPC, POST requests: 0
+mobile isolated lesson · sponsor, API, RPC, POST requests: 0
+desktop isolated lesson · sponsor, API, RPC, POST requests: 0
+mini []
+laptop []
+mobile []
+desktop []
+== creative-review.log ==
+PASS laptop
+PASS mini
+PASS mobile
+PASS desktop
+5589e4f8d76fc1b133b49d748c4845960d8e66a42e65094c32352a86b762eac4  ../litesvm/blind_call.so

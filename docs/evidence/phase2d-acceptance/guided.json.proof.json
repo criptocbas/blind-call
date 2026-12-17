@@ -1,0 +1,66 @@
+{
+  "program": "3P9KAHk8wpwxy6sRS6HGH8WAmVpSFaHZNLCb3S5izb8h",
+  "settlements": [
+    {
+      "outcome": "GhostPot",
+      "browserReceipt": true,
+      "address": "GnTvaJ6STdehc6Suju1tD4grGqeZvQkMPtwVLZGwcApt",
+      "signature": "46MksYcqa9q2nzPpSVywXfjiaH7xHBw6KFrmARRHZzQmzeiwrcTz1rajzK6EzPseUzR7CCE62KNqRCv76s2muTuQ",
+      "slot": 533945753,
+      "instruction": "SettlePayoutsL1",
+      "net": 15000000,
+      "before": [
+        1900000000,
+        1900000000,
+        200000000
+      ],
+      "after": [
+        2015000000,
+        1985000000,
+        0
+      ],
+      "mode": "guided_ghost",
+      "turbo": true,
+      "opening": 5550303544,
+      "closing": 5558906514,
+      "revealedSides": [
+        1,
+        0
+      ]
+    },
+    {
+      "outcome": "ExposedGhost",
+      "browserReceipt": false,
+      "address": "7AUwVcWLdLQ6hsaEigEi1jWwyGpEDkNLjnfsBQWBzkqW",
+      "signature": "4tYfCgsmD3BFvWtgi6SVTWLE39EMzabM1bKKo9Z4AjAHgGT1d3MMuFtfni62mDARUxHkxw9YsuiQfrLyYWwgvkpd",
+      "slot": 533945968,
+      "instruction": "SettlePayoutsL1",
+      "net": -10000000,
+      "before": [
+        1915000000,
+        1885000000,
+        200000000
+      ],
+      "after": [
+        2005000000,
+        1995000000,
+        0
+      ],
+      "mode": "guided_ghost",
+      "turbo": true,
+      "opening": 5551413412,
+      "closing": 5555021831,
+      "revealedSides": [
+        1,
+        -1
+      ]
+    }
+  ],
+  "funding": {
+    "signature": "67Z7kcKtecDnhNmwBbBYoHYa1VEpdmDJjSgf89f4vrUFH38bm57z3ZgGebuiogtL6PTQWuWWHeSmfK3LquMRUcq1",
+    "slot": 533945596,
+    "payer": "CbRBAijxZrSre8TZWX1VWeEJSsD4Z2foEpsn1rbAJCdZ",
+    "lamports": 751173150,
+    "fee": 5000
+  }
+}

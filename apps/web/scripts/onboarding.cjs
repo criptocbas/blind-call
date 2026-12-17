@@ -7,7 +7,7 @@ const movie = !!process.env.MOVIE;
 const out = process.env.REVIEW_DIR || require("node:os").tmpdir() + "/blind-call-onboarding";
 process.env.REVIEW_DIR = out;
 const { fixture } = require("./creative-review.cjs");
-const origin = "http://127.0.0.1:5173";
+const origin = "http://127.0.0.1:" + (process.env.PORT || 5173);
 async function test(browser, [name, width, height]) {
   const viewport = { width, height };
   const p = await browser.newPage({
@@ -28,7 +28,7 @@ async function test(browser, [name, width, height]) {
     errors.push(e.message);
   });
   p.on("websocket", (socket) => {
-    if (!socket.url().startsWith("ws://127.0.0.1:5173/")) blocked.push(socket.url());
+    if (!socket.url().startsWith(origin.replace("http:", "ws:") + "/")) blocked.push(socket.url());
   });
   await p.route("**/*", async (r) => {
     const req = r.request(),

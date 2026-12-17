@@ -199,7 +199,7 @@ async function run(browser, name, width, height) {
   });
   await p.route("**/*", async (r) => {
     const url = new URL(r.request().url());
-    if (url.origin !== "http://127.0.0.1:5173" || r.request().method() !== "GET") return r.abort();
+    if (url.origin !== "http://127.0.0.1:" + (process.env.PORT || 5173) || r.request().method() !== "GET") return r.abort();
     if (url.pathname !== "/src/App.tsx") return r.continue();
     const response = await r.fetch();
     const body = (await response.text()).replace(
@@ -208,7 +208,7 @@ async function run(browser, name, width, height) {
     );
     await r.fulfill({ response, body });
   });
-  await p.goto("http://127.0.0.1:5173/");
+  await p.goto("http://127.0.0.1:" + (process.env.PORT || 5173) + "/");
   await p.waitForSelector(".poster");
   if (movie)
     await p.evaluate(async () => {
